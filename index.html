@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>FolioLedger</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="app-header">
+      <div>
+        <p class="eyebrow">Track cashflow, holdings, and net worth in one personal ledger.</p>
+        <h1>FolioLedger</h1>
+      </div>
+    </header>
+
+    <main class="layout">
+      <section class="summary-panel" aria-label="Transaction summary">
+        <div class="summary-item">
+          <span>Pending</span>
+          <strong id="pendingCount">0</strong>
+        </div>
+        <div class="summary-item">
+          <span>Income Drafts</span>
+          <strong id="incomeTotal">0.00</strong>
+        </div>
+        <div class="summary-item">
+          <span>Expense Drafts</span>
+          <strong id="expenseTotal">0.00</strong>
+        </div>
+        <div class="summary-item">
+          <span>Investment Drafts</span>
+          <strong id="investedTotal">0.00</strong>
+        </div>
+      </section>
+
+      <section class="workspace">
+        <nav class="tabs" aria-label="App sections">
+          <button class="tab-button active" data-tab="dashboard" type="button">Dashboard</button>
+          <button class="tab-button" data-tab="cash" type="button">Cash</button>
+          <button class="tab-button" data-tab="investment" type="button">Investment</button>
+          <button class="tab-button" data-tab="transfer" type="button">Transfer</button>
+          <button class="tab-button" data-tab="upload" type="button">Upload</button>
+          <button class="tab-button" data-tab="history" type="button">History</button>
+          <button class="tab-button" data-tab="settings" type="button">Settings</button>
+          <button class="tab-button" data-tab="initial" type="button">Initial Data</button>
+        </nav>
+
+        <section class="entry-form active" data-panel="dashboard">
+          <div class="form-heading">
+            <h2>Dashboard</h2>
+            <p>Local summary from pending and uploaded transactions</p>
+          </div>
+
+          <div class="dashboard-groups">
+            <section class="dashboard-group dashboard-group-primary">
+              <div class="dashboard-group-heading">
+                <h3>Net Worth Summary</h3>
+                <p>Balances plus investment holdings at cost</p>
+              </div>
+              <div class="dashboard-grid dashboard-grid-primary">
+                <div class="summary-item">
+                  <span>Net Asset Estimate</span>
+                  <strong id="dashboardNetAsset">0.00</strong>
+                  <small>Cash balance + platform cash + holdings at cost</small>
+                </div>
+                <div class="summary-item">
+                  <span>Cash Balance</span>
+                  <strong id="dashboardEndingCash">0.00</strong>
+                  <small>Cash accounts after tracked cash activity</small>
+                </div>
+                <div class="summary-item">
+                  <span>Platform Cash Balance</span>
+                  <strong id="dashboardEndingInvestmentCash">0.00</strong>
+                  <small>Cash or buying power inside investment platforms</small>
+                </div>
+                <div class="summary-item">
+                  <span>Investment Holdings at Cost</span>
+                  <strong id="dashboardEndingInvestmentCostBasis">0.00</strong>
+                  <small>Opening holdings plus tracked buys</small>
+                </div>
+              </div>
+            </section>
+
+            <section class="dashboard-group">
+              <div class="dashboard-group-heading">
+                <h3>Opening Positions</h3>
+                <p>Starting balances before tracked activity</p>
+              </div>
+              <div class="dashboard-grid">
+                <div class="summary-item">
+                  <span>Opening Cash</span>
+                  <strong id="dashboardOpeningCash">0.00</strong>
+                  <small>Cash account balances at the starting point</small>
+                </div>
+                <div class="summary-item">
+                  <span>Opening Platform Cash</span>
+                  <strong id="dashboardOpeningInvestmentCash">0.00</strong>
+                  <small>Starting buying power in investment platforms</small>
+                </div>
+                <div class="summary-item">
+                  <span>Opening Holdings at Cost</span>
+                  <strong id="dashboardOpeningInvestmentCostBasis">0.00</strong>
+                  <small>Investment holdings already owned at cost</small>
+                </div>
+              </div>
+            </section>
+
+            <section class="dashboard-group">
+              <div class="dashboard-group-heading">
+                <h3>Cash Flow</h3>
+                <p>Income and expense activity in cash accounts</p>
+              </div>
+              <div class="dashboard-grid">
+                <div class="summary-item">
+                  <span>Cash Inflow</span>
+                  <strong id="dashboardIncome">0.00</strong>
+                  <small>Income transactions into cash accounts</small>
+                </div>
+                <div class="summary-item">
+                  <span>Cash Outflow</span>
+                  <strong id="dashboardExpense">0.00</strong>
+                  <small>Expense transactions from cash accounts</small>
+                </div>
+              </div>
+            </section>
+
+            <section class="dashboard-group">
+              <div class="dashboard-group-heading">
+                <h3>Investment Activity</h3>
+                <p>Buy transactions that convert cash into holdings</p>
+              </div>
+              <div class="dashboard-grid">
+                <div class="summary-item">
+                  <span>Buy from Cash</span>
+                  <strong id="dashboardInvestmentBuyFromCash">0.00</strong>
+                  <small>Buy transactions funded by cash accounts</small>
+                </div>
+                <div class="summary-item">
+                  <span>Buy from Platform Cash</span>
+                  <strong id="dashboardInvestmentBuyFromInvestmentCash">0.00</strong>
+                  <small>Buy transactions funded by platform buying power</small>
+                </div>
+                <div class="summary-item">
+                  <span>Total Buy</span>
+                  <strong id="dashboardInvestmentBuyTotal">0.00</strong>
+                  <small>Buy from cash + buy from platform cash</small>
+                </div>
+              </div>
+            </section>
+
+            <section class="dashboard-group">
+              <div class="dashboard-group-heading">
+                <h3>Status</h3>
+                <p>Local transaction counts in this browser</p>
+              </div>
+              <div class="dashboard-grid dashboard-grid-status">
+                <div class="summary-item">
+                  <span>Pending Drafts</span>
+                  <strong id="dashboardPending">0</strong>
+                  <small>Local drafts waiting for upload</small>
+                </div>
+                <div class="summary-item">
+                  <span>Uploaded Records</span>
+                  <strong id="dashboardUploaded">0</strong>
+                  <small>Local records marked as uploaded</small>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <div class="dashboard-sections">
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Cash Balances</h2>
+                <p>Opening balances plus cash movements</p>
+              </div>
+              <div class="metric-list" id="cashBalanceList"></div>
+            </section>
+
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Platform Cash Balances</h2>
+                <p>Cash or buying power inside investment accounts</p>
+              </div>
+              <div class="metric-list" id="investmentCashBalanceList"></div>
+            </section>
+
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Investment by Asset Type</h2>
+                <p>Invested amount from local transactions</p>
+              </div>
+              <div class="metric-list" id="assetTypeSummaryList"></div>
+            </section>
+
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Investment by Account</h2>
+                <p>Invested amount from local transactions</p>
+              </div>
+              <div class="metric-list" id="investmentAccountSummaryList"></div>
+            </section>
+
+            <section class="settings-card dashboard-wide">
+              <div class="form-heading">
+                <h2>Holdings Estimate</h2>
+                <p>Units and invested amount; not current market value</p>
+              </div>
+              <div class="metric-list" id="holdingSummaryList"></div>
+            </section>
+
+            <section class="settings-card dashboard-wide">
+              <div class="form-heading">
+                <h2>Formula Reference</h2>
+                <p>How Dashboard metrics are calculated from local transactions</p>
+              </div>
+              <div class="formula-list">
+                <div class="formula-row">
+                  <span>Cash Balance</span>
+                  <code>Opening Cash + Cash Inflow - Cash Outflow - Buy from Cash + Transfer In - Transfer Out</code>
+                </div>
+                <div class="formula-row">
+                  <span>Platform Cash Balance</span>
+                  <code>Opening Platform Cash - Buy from Platform Cash + Transfer In - Transfer Out</code>
+                </div>
+                <div class="formula-row">
+                  <span>Investment Holdings at Cost</span>
+                  <code>Opening Holdings at Cost + Buy from Cash + Buy from Platform Cash</code>
+                </div>
+                <div class="formula-row">
+                  <span>Net Asset Estimate</span>
+                  <code>Cash Balance + Platform Cash Balance + Investment Holdings at Cost</code>
+                </div>
+              </div>
+              <p class="formula-note">Transfers are internal movements between cash buckets. Investment holdings use cost basis, not current market value.</p>
+            </section>
+          </div>
+        </section>
+
+        <form class="entry-form" id="cashForm" data-panel="cash">
+          <div class="form-heading">
+            <h2>Cash Transaction</h2>
+            <p id="cashFormMode">Save as pending draft before upload</p>
+          </div>
+
+          <div class="form-grid">
+            <label>
+              Date
+              <input name="date" type="date" required />
+            </label>
+
+            <label>
+              Type
+              <select name="type" required>
+                <option value="income">Income</option>
+                <option value="expense">Expense</option>
+              </select>
+            </label>
+
+            <label>
+              Category
+              <select name="category" required></select>
+            </label>
+
+            <label>
+              Account
+              <select name="account" required></select>
+            </label>
+
+            <label>
+              Amount
+              <input name="amount" type="number" min="0" step="0.01" inputmode="decimal" required />
+            </label>
+
+            <label>
+              Currency
+              <input name="currency" type="text" value="THB" maxlength="8" required />
+            </label>
+          </div>
+
+          <label>
+            Note
+            <textarea name="note" rows="3" placeholder="Optional detail"></textarea>
+          </label>
+
+          <div class="form-actions">
+            <button class="secondary-action hidden" id="cancelCashEditButton" type="button">Cancel Edit</button>
+            <button class="primary-action" id="saveCashButton" type="submit">Save Pending Cash</button>
+          </div>
+        </form>
+
+        <form class="entry-form" id="investmentForm" data-panel="investment">
+          <div class="form-heading">
+            <h2>Investment Transaction</h2>
+            <p id="investmentFormMode">Save as pending draft before upload</p>
+          </div>
+
+          <div class="form-grid">
+            <label>
+              Date
+              <input name="date" type="date" required />
+            </label>
+
+            <label>
+              Action
+              <select name="action" required>
+                <option value="buy">Buy</option>
+              </select>
+            </label>
+
+            <label>
+              Asset Code / Ticker
+              <select name="ticker" required></select>
+            </label>
+
+            <label>
+              Asset Name
+              <input name="assetName" type="text" readonly required />
+            </label>
+
+            <label>
+              Asset Type
+              <input name="assetType" type="text" readonly required />
+            </label>
+
+            <label>
+              Source Type
+              <select name="sourceCashGroup" required>
+                <option value="cash">Cash</option>
+                <option value="investment_cash">Investment Cash</option>
+              </select>
+            </label>
+
+            <label>
+              Source Wallet / Platform
+              <select name="sourceCashAccount" required></select>
+            </label>
+
+            <label>
+              Asset Holding Account
+              <select name="account" required></select>
+            </label>
+
+            <label>
+              Units
+              <input name="units" type="number" min="0" step="0.00000001" inputmode="decimal" required />
+            </label>
+
+            <label>
+              NAV / Price per Unit
+              <input name="price" type="number" min="0" step="0.000001" inputmode="decimal" required />
+            </label>
+
+            <label>
+              Fee
+              <input name="fee" type="number" min="0" step="0.01" inputmode="decimal" value="0" />
+            </label>
+
+            <label>
+              Amount / Cost
+              <input name="totalAmount" type="number" min="0" step="0.01" inputmode="decimal" required />
+            </label>
+
+            <label>
+              Currency
+              <input name="currency" type="text" value="THB" maxlength="8" required />
+            </label>
+
+            <label>
+              Calculated Amount
+              <input id="investmentCalculatedAmount" type="text" value="0.00" readonly />
+            </label>
+          </div>
+
+          <label>
+            Note
+            <textarea name="note" rows="3" placeholder="Optional detail"></textarea>
+          </label>
+
+          <div class="form-actions">
+            <button class="secondary-action hidden" id="cancelInvestmentEditButton" type="button">Cancel Edit</button>
+            <button class="primary-action" id="saveInvestmentButton" type="submit">Save Pending Investment</button>
+          </div>
+        </form>
+
+        <form class="entry-form" id="transferForm" data-panel="transfer">
+          <div class="form-heading">
+            <h2>Transfer</h2>
+            <p id="transferFormMode">Save as pending draft before upload</p>
+          </div>
+
+          <div class="form-grid">
+            <label>
+              Date
+              <input name="date" type="date" required />
+            </label>
+
+            <label>
+              From Type
+              <select name="fromAccountGroup" required>
+                <option value="cash">Cash</option>
+                <option value="investment_cash">Investment Cash</option>
+              </select>
+            </label>
+
+            <label>
+              From Account
+              <select name="fromAccount" required></select>
+            </label>
+
+            <label>
+              To Type
+              <select name="toAccountGroup" required>
+                <option value="cash">Cash</option>
+                <option value="investment_cash">Investment Cash</option>
+              </select>
+            </label>
+
+            <label>
+              To Account
+              <select name="toAccount" required></select>
+            </label>
+
+            <label>
+              Amount
+              <input name="amount" type="number" min="0" step="0.01" inputmode="decimal" required />
+            </label>
+
+            <label>
+              Currency
+              <input name="currency" type="text" value="THB" maxlength="8" required />
+            </label>
+          </div>
+
+          <label>
+            Note
+            <textarea name="note" rows="3" placeholder="Optional detail"></textarea>
+          </label>
+
+          <div class="form-actions">
+            <button class="secondary-action hidden" id="cancelTransferEditButton" type="button">Cancel Edit</button>
+            <button class="primary-action" id="saveTransferButton" type="submit">Save Pending Transfer</button>
+          </div>
+        </form>
+
+        <section class="entry-form" data-panel="upload">
+          <div class="form-heading">
+            <h2>Validate & Upload</h2>
+            <p>Review pending transactions before sending them to Google Sheet</p>
+          </div>
+          <div class="action-row">
+            <button class="primary-action" id="uploadButton" type="button">Confirm & Upload to Google Sheet</button>
+            <span class="inline-status" id="uploadStatus" role="status"></span>
+          </div>
+          <div class="history-list" id="uploadList"></div>
+        </section>
+
+        <section class="entry-form" data-panel="history">
+          <div class="form-heading">
+            <h2>Uploaded History</h2>
+            <p>Transactions uploaded from this browser session</p>
+          </div>
+          <div class="action-row">
+            <button class="secondary-action" id="loadUploadedButton" type="button">Load Uploaded From Google Sheet</button>
+          </div>
+          <div class="history-list" id="historyList"></div>
+        </section>
+
+        <section class="entry-form settings-page" data-panel="settings">
+          <div class="form-heading">
+            <h2>Settings</h2>
+            <p>Manage dropdowns and Google Sheet connection</p>
+          </div>
+
+          <div class="settings-grid">
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Income Categories</h2>
+                <p>One item per line</p>
+              </div>
+              <textarea id="incomeCategoriesInput" rows="7" spellcheck="false"></textarea>
+            </section>
+
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Expense Categories</h2>
+                <p>One item per line</p>
+              </div>
+              <textarea id="expenseCategoriesInput" rows="7" spellcheck="false"></textarea>
+            </section>
+
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Cash Accounts</h2>
+                <p>One item per line</p>
+              </div>
+              <textarea id="cashAccountsInput" rows="7" spellcheck="false"></textarea>
+            </section>
+
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Investment Assets Catalog</h2>
+                <p>Add one row per asset</p>
+              </div>
+              <div class="asset-table" id="investmentAssetRows"></div>
+              <button class="secondary-action compact-action" id="addInvestmentAssetButton" type="button">Add Asset</button>
+            </section>
+
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Investment Cash Accounts</h2>
+                <p>Cash or buying power inside investment platforms</p>
+              </div>
+              <textarea id="investmentCashAccountsInput" rows="7" spellcheck="false"></textarea>
+            </section>
+
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Asset Holding Accounts</h2>
+                <p>One item per line</p>
+              </div>
+              <textarea id="assetHoldingAccountsInput" rows="7" spellcheck="false"></textarea>
+            </section>
+
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Google Sheet</h2>
+                <p>Endpoint and optional write token</p>
+              </div>
+              <label>
+                Apps Script Web App URL
+                <input id="endpointInput" type="url" placeholder="https://script.google.com/macros/s/.../exec" />
+              </label>
+              <label>
+                Write Token
+                <input id="writeTokenInput" type="password" placeholder="Optional token from Code.gs" />
+              </label>
+            </section>
+          </div>
+
+          <div class="form-actions">
+            <button class="primary-action" id="saveSettingsButton" type="button">Save Settings</button>
+            <button class="secondary-action" id="validateConnectionButton" type="button">Validate Connection</button>
+            <button class="secondary-action" id="resetSettingsButton" type="button">Reset Settings</button>
+            <span class="inline-status" id="connectionStatus" role="status"></span>
+          </div>
+        </section>
+
+        <section class="entry-form" data-panel="initial">
+          <div class="form-heading">
+            <h2>Initial Data</h2>
+            <p>Create opening balance drafts and manage local browser data</p>
+          </div>
+
+          <form class="settings-card" id="movementForm">
+            <div class="form-heading">
+              <h2>Opening Balance</h2>
+              <p id="movementFormMode">Save as pending draft before upload</p>
+            </div>
+
+            <div class="form-grid">
+              <label>
+                Date
+                <input name="date" type="date" required />
+              </label>
+
+              <label>
+                Account Group
+                <select name="accountGroup" required>
+                  <option value="cash">Cash</option>
+                  <option value="investment_cash">Investment Cash</option>
+                </select>
+              </label>
+
+              <label>
+                Account
+                <select name="account" required></select>
+              </label>
+
+              <label>
+                Amount
+                <input name="amount" type="number" min="0" step="0.01" inputmode="decimal" required />
+              </label>
+
+              <label>
+                Currency
+                <input name="currency" type="text" value="THB" maxlength="8" required />
+              </label>
+            </div>
+
+            <label>
+              Note
+              <textarea name="note" rows="3" placeholder="Optional detail"></textarea>
+            </label>
+
+            <div class="form-actions">
+              <button class="secondary-action hidden" id="cancelMovementEditButton" type="button">Cancel Edit</button>
+              <button class="primary-action" id="saveMovementButton" type="submit">Save Opening Balance</button>
+            </div>
+          </form>
+
+          <form class="settings-card" id="openingHoldingForm">
+            <div class="form-heading">
+              <h2>Opening Investment Holding</h2>
+              <p id="openingHoldingFormMode">Save as pending draft before upload</p>
+            </div>
+
+            <div class="form-grid">
+              <label>
+                Date
+                <input name="date" type="date" required />
+              </label>
+
+              <label>
+                Asset Code / Ticker
+                <select name="ticker" required></select>
+              </label>
+
+              <label>
+                Asset Name
+                <input name="assetName" type="text" readonly required />
+              </label>
+
+              <label>
+                Asset Type
+                <input name="assetType" type="text" readonly required />
+              </label>
+
+              <label>
+                Investment Account
+                <select name="account" required></select>
+              </label>
+
+              <label>
+                Units
+                <input name="units" type="number" min="0" step="0.00000001" inputmode="decimal" required />
+              </label>
+
+              <label>
+                Opening Cost Basis
+                <input name="costBasis" type="number" min="0" step="0.01" inputmode="decimal" required />
+              </label>
+
+              <label>
+                Currency
+                <input name="currency" type="text" value="THB" maxlength="8" required />
+              </label>
+            </div>
+
+            <label>
+              Note
+              <textarea name="note" rows="3" placeholder="Optional detail"></textarea>
+            </label>
+
+            <div class="form-actions">
+              <button class="secondary-action hidden" id="cancelOpeningHoldingEditButton" type="button">Cancel Edit</button>
+              <button class="primary-action" id="saveOpeningHoldingButton" type="submit">Save Opening Holding</button>
+            </div>
+          </form>
+
+          <section class="settings-card">
+            <div class="form-heading">
+              <h2>Local Data Management</h2>
+              <p>Clear browser-only data. Google Sheet rows will not be deleted.</p>
+            </div>
+            <div class="form-actions">
+              <button class="danger-action" id="clearPendingButton" type="button">Clear Pending Drafts</button>
+              <button class="danger-action" id="clearHistoryButton" type="button">Clear Local History</button>
+              <button class="danger-action" id="clearLocalEntriesButton" type="button">Clear Pending + History</button>
+              <button class="danger-action" id="clearAllLocalDataButton" type="button">Clear All Local Data</button>
+            </div>
+          </section>
+        </section>
+      </section>
+    </main>
+
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <script src="app.js"></script>
+  </body>
+</html>
