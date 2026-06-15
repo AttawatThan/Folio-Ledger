@@ -1,0 +1,310 @@
+# FolioLedger
+
+Track cashflow, holdings, and net worth in one personal ledger.
+
+FolioLedger เป็น personal ledger แบบ HTML/CSS/JS ธรรมดา สำหรับบันทึกรายรับ รายจ่าย cash movement holdings และ net worth โดยใช้ Google Sheet เป็น database ผ่าน Google Apps Script Web App
+
+## สิ่งที่มีใน MVP ปัจจุบัน
+
+- `index.html` หน้าแอพหลัก
+- `styles.css` หน้าตา responsive แบบเรียบง่าย
+- `app.js` จัดการ dashboard, pending drafts, validation, edit ก่อน upload, local history, settings sync และ Google Sheet upload
+- `apps-script/Code.gs` endpoint สำหรับ append transactions, backup settings และ read settings ผ่าน JSONP
+- `AGENTS.md` และ `docs/` เป็นเอกสารนำทางสำหรับ AI agents / contributors เพื่อลดการอ่าน code ทั้งโปรเจกต์ซ้ำ
+
+## For AI agents / contributors
+
+เริ่มจาก `AGENTS.md` ก่อนทุกครั้ง แล้วค่อยเปิด docs หรือ code เฉพาะส่วนที่เกี่ยวกับงาน:
+
+- Architecture และ security/deploy context: `docs/ARCHITECTURE.md`
+- Local storage, Sheet schema, transaction shape และ Dashboard formulas: `docs/DATA_MODEL.md`
+- Flow ของ Cash, Investment, Transfer, Initial Data, Upload, History และ Settings: `docs/APP_FLOWS.md`
+- Scenario สำหรับเช็ก logic และ browser smoke test: `docs/TEST_SCENARIOS.md`
+- Roadmap/future features: `docs/ROADMAP.md`
+
+เป้าหมายคือให้ agent รู้ว่า change แต่ละประเภทควรอ่าน function/ไฟล์ไหนก่อน ไม่ต้องเปิด `app.js` ทั้งไฟล์ทุกครั้ง
+
+ตัวอย่าง prompt สำหรับเริ่มงานใหม่แบบให้ประหยัด context:
+
+```text
+Read AGENTS.md first and only inspect relevant docs/code.
+
+I want to add Transfer support for FX/cross-currency transfers, for example:
+Dime THB 3500 THB -> Dime USD 100 USD.
+
+Discuss/plan first.
+```
+
+ถ้าต้องการให้ agent วางแผนก่อนและยังไม่แก้ code ให้เขียนให้ชัด:
+
+```text
+Read AGENTS.md first and only inspect relevant docs/code.
+
+Discuss/plan first. ยังไม่ต้อง implement และยังไม่ต้องแก้ code.
+ผมอยากเพิ่ม Transfer ให้รองรับ FX/cross-currency เช่น:
+Dime THB 3500 THB -> Dime USD 100 USD
+
+ช่วยดูว่าเกี่ยวกับ data model, dashboard formula, Google Sheet schema,
+validation, upload/history และ test ยังไงบ้าง
+```
+
+ถ้ามีแผนที่ approve แล้วและต้องการให้ลงมือแก้ ให้ใช้สัญญาณนี้:
+
+```text
+Read AGENTS.md first and only inspect relevant docs/code.
+
+PLEASE IMPLEMENT THIS PLAN:
+<paste approved plan here>
+```
+
+ถ้าต้องการเพิ่ม End-to-End test ให้เริ่มจาก local-only flow ก่อน:
+
+```text
+Read AGENTS.md first and only inspect relevant docs/code.
+
+ช่วยเพิ่ม Playwright E2E test สำหรับ FolioLedger โดยเริ่มจาก local-only flow:
+1. ตั้งค่า cash/investment settings
+2. เพิ่ม opening cash
+3. ทำ transfer
+4. เช็ก dashboard net asset
+```
+
+คำสำคัญที่ใช้คุมพฤติกรรม agent:
+
+- `Discuss/plan first` = วางแผนก่อน
+- `ยังไม่ต้อง implement` หรือ `ยังไม่ต้องแก้ code` = ห้ามแก้ไฟล์
+- `PLEASE IMPLEMENT THIS PLAN:` = แผนผ่านแล้ว ลงมือแก้ได้
+- `Read AGENTS.md first and only inspect relevant docs/code` = เริ่มจากคู่มือ agent และเปิดเฉพาะส่วนที่เกี่ยวข้อง
+
+## Flow หลัก
+
+1. กรอก `Cash`, `Investment`, `Transfer`, opening balance, หรือ opening investment holding ใน `Initial Data`
+2. กด Save เพื่อเก็บเป็น pending draft ใน browser
+3. ไปหน้า `Upload` เพื่อตรวจ validation
+4. กด `Confirm & Upload to Google Sheet`
+5. รายการที่ upload สำเร็จจะย้ายไป `History`
+
+Transaction ที่อยู่ใน pending สามารถกด `Edit` ได้ แต่รายการที่ upload แล้วจะแก้ไม่ได้ใน MVP นี้
+ทั้ง pending และ uploaded local history สามารถกด `Delete` เพื่อลบจาก browser ได้ แต่การลบ uploaded local history จะไม่ลบแถวที่เคยส่งเข้า Google Sheet แล้ว
+
+หน้า `Dashboard` สรุปจากข้อมูล local ทั้ง `pending + uploaded` โดยแยก balance ออกจาก flow, แสดง cash/platform cash balance, investment cost basis, net asset estimate, investment by asset type/account และ holdings estimate จากจำนวน units กับ invested amount ไม่ใช่มูลค่าตลาดปัจจุบัน
+
+หน้า `History` มีปุ่ม `Load Uploaded From Google Sheet` สำหรับดึง transaction ที่ upload แล้วกลับมาเก็บเป็น uploaded local history แบบ manual แต่ Dashboard ยังไม่ได้อ่าน Google Sheet โดยตรงใน MVP นี้
+
+หน้า `Initial Data` ใช้สร้าง opening balance เป็น pending transaction เช่น cash account เริ่มต้น 500 THB, investment cash account เริ่มต้น 5,000 THB หรือ opening investment holding เช่น BTC 0.01 units ที่มี cost basis 10,000 THB และมีส่วน `Local Data Management` สำหรับล้างข้อมูล local แบบแยกประเภท
+
+หน้า `Transfer` ใช้บันทึกการย้ายเงินระหว่าง `Cash` และ `Investment Cash` ได้ทุกทิศทาง เช่น Dime THB -> KBank, Dime THB -> Binance TH หรือ Binance TH -> Dime THB โดย transfer เป็น internal movement ไม่ใช่ income/expense
+
+## Local storage keys
+
+- `assetTrackerPendingTransactions`
+- `assetTrackerUploadedTransactions`
+- `assetTrackerCashSettings`
+- `assetTrackerInvestmentSettings`
+- `assetTrackerEndpoint`
+- `assetTrackerWriteToken`
+
+แอพไม่ migrate transaction จาก app เก่าอัตโนมัติแล้ว ให้สร้าง opening balances เองในหน้า `Initial Data`
+
+## Google Sheet tabs
+
+Apps Script จะสร้าง tab เหล่านี้ให้เมื่อเรียก `setupSheets()` หรือเมื่อมีข้อมูลแรกเข้ามา
+
+- `cash_transactions`
+- `investment_transactions`
+- `account_movements`
+- `investment_opening_holdings`
+- `settings`
+
+## วิธีตั้งค่า Google Sheet
+
+1. สร้าง Google Sheet ใหม่
+2. เปิด `Extensions > Apps Script`
+3. วางโค้ดจาก `apps-script/Code.gs`
+4. ตั้งค่า `APP_CONFIG.writeToken` เป็น secret ส่วนตัวก่อน deploy จริง และห้าม commit token จริงขึ้น GitHub
+5. กด Save
+6. Run function `setupSheets` หนึ่งครั้ง แล้วอนุญาต permission
+7. Deploy ด้วย `Deploy > New deployment > Web app`
+8. ตั้งค่า `Execute as: Me`
+9. ตั้งค่า access เป็นแบบที่ browser ของคุณเรียก endpoint ได้ เช่น `Anyone with the link` สำหรับ MVP ส่วนตัว และต้องใช้ร่วมกับ write token
+10. Copy Web App URL ที่ลงท้ายด้วย `/exec`
+11. เปิดแอพ แล้วใส่ URL และ write token ในหน้า `Settings`
+12. กด `Validate Connection` เพื่อตรวจว่า browser เรียก Apps Script endpoint ได้และ token ถูกต้อง
+
+## Public GitHub safety checklist
+
+- `apps-script/Code.gs` ใน repo ควรเก็บ `APP_CONFIG.writeToken` เป็นค่าว่างเท่านั้น
+- ตั้ง write token จริงเฉพาะใน Apps Script editor ของ deployment ส่วนตัว
+- อย่า commit Web App URL จริง, token จริง, `.env`, log, หรือไฟล์ local ของเครื่อง
+- ก่อน publish ให้ค้นหา repo ว่าไม่มี secret หรือ endpoint จริงหลุดอยู่
+
+## Settings
+
+หน้า `Settings` แยกเป็นหมวด:
+
+- Income Categories
+- Expense Categories
+- Cash Accounts
+- Investment Assets Catalog
+- Investment Cash Accounts
+- Asset Holding Accounts
+- Google Sheet
+
+Cash dropdowns เก็บไว้ใน browser ด้วย key `assetTrackerCashSettings` และ investment dropdowns เก็บด้วย key `assetTrackerInvestmentSettings`
+
+Endpoint และ write token ถูกเก็บไว้ใน browser localStorage ของเครื่องที่ใช้งาน จึงถือเป็น local secret: อย่าใช้เครื่องสาธารณะ, อย่าแชร์ browser profile, และกด `Clear All Local Data` เมื่อต้องการล้าง endpoint/token ออกจาก browser
+
+Investment catalog จัดการผ่าน table editor ในหน้า `Settings` โดยมี `Code`, `Name`, และ `Type`
+`Investment Cash Accounts` ใช้สำหรับเงินสดหรือ buying power ที่อยู่ใน platform ลงทุน ส่วน `Asset Holding Accounts` ใช้สำหรับ account/platform ที่ถือ asset อยู่จริง
+Cash/investment dropdown configuration อยู่ในหน้า `Settings`; หน้า `Initial Data` เป็นข้อมูลยอดเริ่มต้น ไม่ใช่ settings import
+
+ถ้ามี Apps Script endpoint:
+
+- กด `Save Settings` จะ backup settings ลง tab `settings`
+- เปิดแอพครั้งต่อไปจะ pull settings จาก Google Sheet ด้วย JSONP action `getSettings`
+- กด `Validate Connection` จะเรียก JSONP action `ping` และแสดงผลตอบกลับในหน้า Settings
+- remote settings จะ override local settings เฉพาะกรณี remote มีรายการอยู่จริง
+
+## Upload feedback
+
+หน้า `Upload` จะแสดง status หลัง upload:
+
+- `Upload completed` เมื่อ valid pending transactions ทั้งหมดถูกส่งและย้ายเข้า local uploaded history
+- `Upload partially completed` เมื่อบางรายการส่งไม่สำเร็จและยังค้างอยู่ใน pending
+
+Upload write path ยังใช้ `no-cors` สำหรับ Apps Script POST ดังนั้น browser จะอ่าน response body ของ append ไม่ได้ แต่แอพจะแสดงผลเมื่อ request ส่งผ่านและ update local state สำเร็จ
+
+Architecture นี้เหมาะกับ personal MVP เท่านั้น ไม่ใช่ multi-user production security model เพราะ JSONP read path และ `no-cors` write path ใช้ bearer token ที่อยู่ใน browser ถ้าจะเปิดให้คนอื่นใช้จริงควรย้ายไป backend/proxy หรือ auth flow ที่เหมาะสมกว่า
+
+Setting keys ใน Google Sheet:
+
+- `cash_dropdown_options`
+- `investment_dropdown_options`
+
+## Investment fields
+
+- `Action` รองรับเฉพาะ `Buy` ใน MVP นี้
+- `Asset Code / Ticker` เป็น dropdown จาก Investment Assets Catalog
+- เมื่อเลือก asset code แอพจะเติม `Asset Name` และ `Asset Type` ให้จาก catalog
+- `Source Type` เลือกประเภทแหล่งเงินที่จะถูกตัด: `Cash` หรือ `Investment Cash`
+- `Source Wallet / Platform` คือ wallet หรือ platform ที่ถูกตัดเงิน โดย dropdown จะเปลี่ยนตาม `Source Type`
+- `Asset Holding Account` คือ account/platform ที่ asset ไปถืออยู่ เช่น Binance TH หรือ broker
+- `Source Wallet / Platform` และ `Asset Holding Account` อาจเป็นชื่อเดียวกันได้ เช่น Binance TH เพราะเป็น platform เดียวกันแต่คนละ bucket: cash/buying power -> asset holding
+- `Units` รองรับทศนิยม 8 ตำแหน่ง เช่น Bitcoin satoshi-level
+- `NAV / Price per Unit` คือราคาต่อหน่วย ไม่ใช่เงินรวม
+- `Amount / Cost` คือเงินจริงที่ลงทุน รวม fee, rounding หรือส่วนต่างที่เกิดขึ้นจริง
+- `Calculated Amount` คือค่าอ้างอิงจาก `units * NAV/price + fee`
+- ใน Google Sheet column `total_amount` เก็บค่า `Amount / Cost` ที่ผู้ใช้กรอก
+- ใน Google Sheet column `calculated_amount` เก็บค่า `Calculated Amount`
+- การคำนวณ `Calculated Amount` ใช้ decimal-safe helper เพื่อเลี่ยง floating-point rounding ในเคสหน่วยย่อย เช่น crypto
+
+## Dashboard formulas
+
+Dashboard ใช้แนวคิดทาง financial แยก `balance` และ `flow` ออกจากกัน:
+
+- `Balance` คือยอดคงเหลือ ณ เวลาใดเวลาหนึ่ง เช่น opening cash หรือ ending cash
+- `Flow` คือเงินที่ไหลเข้า/ออกหลังจากเริ่ม track เช่น income, expense หรือ investment buy cost
+
+Metrics หลัก:
+
+- `Opening Cash` = รวม opening balance ที่ `account_group = cash`
+- `Opening Platform Cash` = รวม opening balance ที่ `account_group = investment_cash`
+- `Opening Holdings at Cost` = รวม opening investment holdings จาก `cost_basis`
+- `Cash Inflow` = รวม `cash_transactions` ที่ `type = income`
+- `Cash Outflow` = รวม `cash_transactions` ที่ `type = expense`
+- `Buy from Cash` = buy cost ที่ `source_cash_group = cash`
+- `Buy from Platform Cash` = buy cost ที่ `source_cash_group = investment_cash`
+- `Total Buy` = `Buy from Cash + Buy from Platform Cash`
+- `Transfer In/Out` = transfer movement ที่ย้ายเงินเข้า/ออก account group นั้น
+- `Cash Balance` = `Opening Cash + Cash Inflow - Cash Outflow - Buy from Cash + Transfer In - Transfer Out`
+- `Platform Cash Balance` = `Opening Platform Cash - Buy from Platform Cash + Transfer In - Transfer Out`
+- `Investment Holdings at Cost` = `Opening Holdings at Cost + Total Buy`
+- `Net Asset Estimate` = `Cash Balance + Platform Cash Balance + Investment Holdings at Cost`
+
+Investment buy เป็น asset conversion/transfer: cash/platform cash ลดลง แต่ investment asset เพิ่มขึ้นด้วย cost basis เดียวกัน จึงไม่ควรทำให้ `Net Asset Estimate` ลดลงในรอบนี้. `Platform Cash` ไม่ใช่ asset cost basis; มันคือเงินสดหรือ buying power ที่ยังค้างอยู่ใน broker/exchange/fund app
+
+Ledger-ready cash movement:
+
+- `Cash -> Investment Asset`: source group เป็น `Cash`, cash account ลด และ investment cost basis เพิ่ม
+- `Investment Cash -> Investment Asset`: source group เป็น `Investment Cash`, investment cash ลด และ investment cost basis เพิ่ม
+- `Cash -> Cash`: cash balance ย้ายระหว่าง cash accounts
+- `Cash -> Investment Cash`: cash balance ลด และ platform cash balance เพิ่ม
+- `Investment Cash -> Cash`: platform cash balance ลด และ cash balance เพิ่ม
+- `Investment Cash -> Investment Cash`: platform cash balance ย้ายระหว่าง platform cash accounts
+
+Transfer ไม่เพิ่ม `Cash Inflow`, ไม่เพิ่ม `Cash Outflow`, ไม่เพิ่ม `Investment Holdings at Cost` และไม่ควรทำให้ `Net Asset Estimate` เปลี่ยนเอง เพราะเป็นการย้ายเงินภายใน asset buckets ของคุณ
+
+`Net Asset Estimate` ยังเป็น cost-basis estimate ไม่ใช่ market value เพราะ MVP นี้ยังไม่มี latest NAV/price source, debt, other assets, sell, dividend หรือ fee logic แบบเต็ม
+
+ในหน้าแอพ Dashboard จะแสดง short description ใต้ metric cards และมี `Formula Reference` ท้ายหน้าเพื่อดูสูตรหลักโดยไม่ต้องกลับมาอ่าน README
+
+## Transfer fields
+
+- `From Type` เลือก `Cash` หรือ `Investment Cash`
+- `From Account` เป็น dropdown จาก settings ตาม `From Type`
+- `To Type` เลือก `Cash` หรือ `Investment Cash`
+- `To Account` เป็น dropdown จาก settings ตาม `To Type`
+- `Amount` และ `Currency` เป็นยอดเดียวกันทั้ง source และ destination ใน MVP นี้
+- ห้าม transfer ไป account เดิมแบบ type + account เดียวกัน
+- รอบนี้ยังไม่รองรับ FX transfer แบบ source currency กับ destination currency คนละชุด ให้จดรายละเอียดไว้ใน `Note` ไปก่อนถ้าจำเป็น
+
+## Initial Data fields
+
+- `Account Group` เลือก `Cash` หรือ `Investment Cash`
+- `Account` เป็น dropdown จาก cash accounts หรือ investment cash accounts ตาม group
+- `Amount` คือยอดเงินเริ่มต้นของ account นั้น
+- กด `Save Opening Balance` แล้วจะสร้าง pending transaction ใน `account_movements`
+- `Investment Cash` คือ cash หรือ buying power ที่อยู่ใน broker/exchange/fund app และจะแสดงใน Dashboard แยกจาก asset holdings
+- `Opening Investment Holding` คือ asset ที่ถืออยู่ก่อนเริ่ม track เช่น asset code, investment account, units และ opening cost basis
+- กด `Save Opening Holding` แล้วจะสร้าง pending transaction ใน `investment_opening_holdings`
+
+## Data model หลัก
+
+- รายรับรายจ่ายอยู่ใน `cash_transactions`
+- การซื้อขาย asset/investment อยู่ใน `investment_transactions`
+- ยอดเปิดบัญชีและ transfer อยู่ใน `account_movements`
+- asset/investment ที่ถืออยู่ก่อนเริ่ม track อยู่ใน `investment_opening_holdings`
+- settings backup อยู่ใน `settings`
+
+แนวคิดสำคัญคือ transaction จะเป็น draft ก่อน เพื่อให้ตรวจและแก้ไขก่อนส่งเข้า Google Sheet ได้
+
+## Future improvements
+
+รายการด้านล่างเป็น roadmap ที่ยังไม่ได้ implement ใน MVP ปัจจุบัน:
+
+### Accounting / Ledger
+
+- เปลี่ยนเป็น full ledger / double-entry model เมื่อ movement ซับซ้อนขึ้น
+- เพิ่ม FX transfer แบบมี source amount/currency และ destination amount/currency
+- เพิ่ม transaction type สำหรับ fee แยกจาก buy amount เพื่อให้ dashboard/accounting logic ชัดขึ้น
+
+### Investment Features
+
+- เพิ่ม sell transaction และคำนวณ units/cost basis หลังขาย
+- เพิ่ม dividend / interest income จาก investment
+- เพิ่ม latest NAV/price source เพื่อคำนวณ current market value แทน cost-basis estimate
+
+### Google Sheet Sync
+
+- Dashboard อ่าน transaction จาก Google Sheet โดยตรง ไม่ต้องโหลดเข้า local history ก่อน
+- Delete/update transaction ใน Google Sheet จริง แทนการลบเฉพาะ local history
+- เพิ่ม sheet schema cleanup/migration tool สำหรับ sheet ที่เคยมี header เก่าหรือ column เกิน
+
+### Reliability & Security
+
+- เพิ่ม reliable upload confirmation แทน `no-cors` false-positive
+- ทำให้ Apps Script fail-closed ถ้ายังไม่ได้ตั้ง `APP_CONFIG.writeToken`
+- ปรับ architecture ถ้าจะใช้เป็น multi-user/production app เช่น backend/proxy หรือ auth flow ที่เหมาะสมกว่า JSONP + bearer token ใน browser
+
+### Testing / QA
+
+- เพิ่ม End-to-End tests ด้วย Playwright เพื่อจำลอง user flow จริงผ่าน browser เช่น Settings -> Initial Data -> Transfer -> Investment -> Dashboard
+- เริ่มจาก local-only E2E ก่อน โดยไม่ยิง Google Sheet จริง เพื่อเช็ก `localStorage`, validation, pending draft, edit/delete, transfer และ dashboard formulas
+- แยก Google Sheet upload/read เป็น optional integration tests เพราะต้องใช้ endpoint/token จริงและอาจช้าหรือไม่ stable เท่า local browser tests
+- เพิ่ม scenario สำคัญ เช่น BTC units 8 decimals, investment buy จาก Cash/Investment Cash, transfer ทุกทิศทาง และ opening holdings cost basis
+
+### Dashboard
+
+- เพิ่ม market value, unrealized gain/loss และ allocation เมื่อมี latest NAV/price source
+- เพิ่มมุมมองตามช่วงเวลา เช่น monthly cashflow, investment activity และ net asset trend
+# Folio-Ledger
