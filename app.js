@@ -31,6 +31,7 @@ const DEFAULT_LOAN_SETTINGS = {
 };
 
 const UNIT_DECIMAL_PLACES = 8;
+const HISTORY_DEFAULT_RANGE_DAYS = 7;
 
 const SETTING_KEYS = {
   cash: "cash_dropdown_options",
@@ -75,8 +76,9 @@ migrateLegacyCreditCardLocalData();
 let investmentAmountManuallyEdited = false;
 
 const today = new Date().toISOString().slice(0, 10);
+const historyFilter = defaultHistoryFilter();
 
-document.querySelectorAll('input[type="date"]').forEach((input) => {
+document.querySelectorAll('input[type="date"]:not(.history-filter-date)').forEach((input) => {
   input.value = today;
 });
 
@@ -250,6 +252,18 @@ document.getElementById("loadUploadedButton").addEventListener("click", () => {
   loadUploadedTransactionsFromSheet();
 });
 
+document.getElementById("historyStartDate").addEventListener("change", () => {
+  updateHistoryFilterFromInputs();
+});
+
+document.getElementById("historyEndDate").addEventListener("change", () => {
+  updateHistoryFilterFromInputs();
+});
+
+document.getElementById("historyLastSevenDaysButton").addEventListener("click", () => {
+  resetHistoryFilter();
+});
+
 document.getElementById("saveSettingsButton").addEventListener("click", () => {
   saveSettings();
 });
@@ -301,6 +315,7 @@ renderInitialLoanFields();
 renderLoanPaymentEstimate();
 renderInvestmentAmounts({ forceAmount: true });
 renderSettingsInputs();
+syncHistoryFilterInputs();
 render();
 syncSettingsFromSheet();
 
@@ -2170,13 +2185,27 @@ function renderUploadList() {
 
 function renderHistory() {
   const historyList = document.getElementById("historyList");
+  const visibleEntries = filteredUploadedHistory();
 
   if (state.uploaded.length === 0) {
+    renderHistoryFilterStatus(0);
     historyList.innerHTML = '<div class="history-empty">No uploaded transactions yet.</div>';
     return;
   }
 
-  historyList.innerHTML = state.uploaded
+  renderHistoryFilterStatus(visibleEntries.length);
+
+  if (!isHistoryFilterRangeValid()) {
+    historyList.innerHTML = '<div class="history-empty">Choose an end date on or after the start date.</div>';
+    return;
+  }
+
+  if (visibleEntries.length === 0) {
+    historyList.innerHTML = '<div class="history-empty">No uploaded transactions in this date range.</div>';
+    return;
+  }
+
+  historyList.innerHTML = visibleEntries
     .map((entry) => renderTransactionRow(entry, { deletable: true, editable: false, validation: { valid: true, errors: [] } }))
     .join("");
 
@@ -2185,9 +2214,72 @@ function renderHistory() {
   });
 }
 
+function filteredUploadedHistory() {
+  if (!isHistoryFilterRangeValid()) return [];
+
+  return state.uploaded.filter((entry) => {
+    const date = transactionDisplayDate(entry);
+    if (historyFilter.startDate && date < historyFilter.startDate) return false;
+    if (historyFilter.endDate && date > historyFilter.endDate) return false;
+    return true;
+  });
+}
+
+function updateHistoryFilterFromInputs() {
+  historyFilter.startDate = document.getElementById("historyStartDate").value;
+  historyFilter.endDate = document.getElementById("historyEndDate").value;
+  renderHistory();
+}
+
+function resetHistoryFilter() {
+  Object.assign(historyFilter, defaultHistoryFilter());
+  syncHistoryFilterInputs();
+  renderHistory();
+}
+
+function syncHistoryFilterInputs() {
+  document.getElementById("historyStartDate").value = historyFilter.startDate;
+  document.getElementById("historyEndDate").value = historyFilter.endDate;
+}
+
+function renderHistoryFilterStatus(visibleCount) {
+  const status = document.getElementById("historyFilterStatus");
+  if (!status) return;
+
+  status.classList.toggle("warning", !isHistoryFilterRangeValid());
+
+  if (!isHistoryFilterRangeValid()) {
+    status.textContent = "Invalid date range.";
+    return;
+  }
+
+  status.textContent = `Showing ${visibleCount} of ${state.uploaded.length} uploaded transaction(s).`;
+}
+
+function isHistoryFilterRangeValid() {
+  return !historyFilter.startDate || !historyFilter.endDate || historyFilter.startDate <= historyFilter.endDate;
+}
+
+function transactionDisplayDate(entry) {
+  return entry.data.date || String(entry.createdAt || today).slice(0, 10);
+}
+
+function defaultHistoryFilter() {
+  return {
+    startDate: dateOffset(today, -(HISTORY_DEFAULT_RANGE_DAYS - 1)),
+    endDate: today,
+  };
+}
+
+function dateOffset(date, offsetDays) {
+  const nextDate = new Date(`${date}T00:00:00Z`);
+  nextDate.setUTCDate(nextDate.getUTCDate() + offsetDays);
+  return nextDate.toISOString().slice(0, 10);
+}
+
 function renderTransactionRow(entry, options) {
   const validation = options.validation;
-  const date = entry.data.date || entry.createdAt.slice(0, 10);
+  const date = transactionDisplayDate(entry);
   const title = entry.summary.label || entry.table;
   const amount = entry.summary.amount ? `${formatMoney(entry.summary.amount)} ${entry.summary.currency}` : entry.summary.kind;
   const statusClass = validation.valid ? "status-good" : "status-bad";
@@ -3715,7 +3807,7 @@ function makeAssetCode(value) {
 }
 
 function resetFormDates() {
-  document.querySelectorAll('input[type="date"]').forEach((input) => {
+  document.querySelectorAll('input[type="date"]:not(.history-filter-date)').forEach((input) => {
     input.value = today;
   });
 }

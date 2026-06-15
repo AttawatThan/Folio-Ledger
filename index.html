@@ -774,6 +774,22 @@
           <div class="action-row">
             <button class="secondary-action" id="loadUploadedButton" type="button">Load Uploaded From Google Sheet</button>
           </div>
+          <div class="history-controls" aria-label="Uploaded history filters">
+            <div class="history-filter-grid">
+              <label>
+                From
+                <input class="history-filter-date" id="historyStartDate" type="date" />
+              </label>
+              <label>
+                To
+                <input class="history-filter-date" id="historyEndDate" type="date" />
+              </label>
+            </div>
+            <div class="history-filter-actions">
+              <button class="secondary-action" id="historyLastSevenDaysButton" type="button">Last 7 Days</button>
+              <span class="inline-status" id="historyFilterStatus" role="status"></span>
+            </div>
+          </div>
           <div class="history-list" id="historyList"></div>
         </section>
 
