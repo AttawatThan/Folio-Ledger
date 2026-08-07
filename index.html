@@ -127,7 +127,7 @@
                 <div class="summary-item">
                   <span>Total Expense</span>
                   <strong id="dashboardExpense">0.00</strong>
-                  <small>Cash and credit card expense transactions</small>
+                  <small>Cash expenses plus credit card total repayable</small>
                 </div>
                 <div class="summary-item">
                   <span>Actual Cash Outflow</span>
@@ -309,14 +309,45 @@
               <input name="installmentMonths" type="number" min="2" max="120" step="1" inputmode="numeric" />
             </label>
 
-            <label class="hidden" id="cashInstallmentAmountField">
-              Estimated Amount / Month
-              <input id="cashInstallmentMonthlyAmount" type="text" value="0.00" readonly />
+            <label class="hidden" id="cashInstallmentInterestModeField">
+              Interest
+              <select name="installmentInterestMode">
+                <option value="none">No Interest</option>
+                <option value="flat">Flat-rate Interest</option>
+              </select>
+            </label>
+
+            <label class="hidden" id="cashInstallmentInterestPeriodField">
+              Interest Rate Period
+              <select name="installmentInterestPeriod">
+                <option value="monthly">Monthly</option>
+                <option value="annual">Annual</option>
+              </select>
+            </label>
+
+            <label class="hidden" id="cashInstallmentInterestRateField">
+              Interest Rate (%)
+              <input name="installmentInterestRate" type="number" min="0.0001" max="100" step="0.0001" inputmode="decimal" />
             </label>
 
             <label>
-              Amount
+              <span id="cashAmountLabel">Amount</span>
               <input name="amount" type="number" min="0" step="0.01" inputmode="decimal" required />
+            </label>
+
+            <label class="hidden" id="cashInstallmentTotalInterestField">
+              Total Interest
+              <input id="cashInstallmentTotalInterest" type="text" value="0.00" readonly />
+            </label>
+
+            <label class="hidden" id="cashInstallmentTotalRepayableField">
+              Total Repayable
+              <input id="cashInstallmentTotalRepayable" type="text" value="0.00" readonly />
+            </label>
+
+            <label class="hidden" id="cashInstallmentAmountField">
+              Estimated Amount / Month
+              <input id="cashInstallmentMonthlyAmount" type="text" value="0.00" readonly />
             </label>
 
             <label>

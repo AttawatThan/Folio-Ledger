@@ -50,9 +50,24 @@ Installment credit-card expenses use:
 
 - `payment_mode = installment`
 - `installment_months`: integer from 2 to 120
-- `installment_monthly_amount`: rounded reference amount from full amount divided by months
+- `amount`: purchase principal, retained separately for auditability
+- `installment_interest_mode`: `none` or `flat`
+- `installment_interest_period`: `monthly` or `annual`; blank when interest mode is `none`
+- `installment_interest_rate`: user-facing percentage, where `1` means 1%
+- `installment_total_interest`: rounded Flat Rate interest across the whole plan
+- `installment_total_repayable`: principal plus total interest
+- `installment_monthly_amount`: rounded estimated amount from total repayable divided by months
 
-The full purchase amount increases expense and card debt on the transaction date. Installment fields are schedule metadata only; card payments reduce aggregate card debt and are not allocated to a specific plan.
+Flat Rate formulas:
+
+- Monthly: `total interest = principal * (rate / 100) * months`
+- Annual: `total interest = principal * (rate / 100) * (months / 12)`
+- `total repayable = principal + rounded total interest`
+- `estimated monthly amount = rounded total repayable / months`
+
+Money outputs are rounded to two decimals. Estimated monthly amount is metadata and may leave a rounding remainder; there is no generated payment schedule or final-installment adjustment in this MVP.
+
+The full total repayable increases expense and card debt on the transaction date. Interest stays in the purchase category rather than creating a separate interest transaction. Card payments reduce aggregate card debt and are not allocated to a specific plan. Legacy installment rows without interest fields normalize to no interest, total interest `0`, and total repayable equal to `amount`.
 
 ## Account Movements
 
@@ -103,8 +118,8 @@ Dashboard source is local `pending + uploaded`.
 - `Cash Balance = accountBalances.cash total`
 - `Platform Cash Balance = accountBalances.investmentCash total`
 - `Investment Holdings at Cost = opening holding cost_basis + all investment buy total_amount`
-- `Credit Card Outstanding = opening card debt + card expenses - card payments`
-- `Total Expense = cash expenses + card expenses`
+- `Credit Card Outstanding = opening card debt + card expense total repayable - card payments`
+- `Total Expense = cash expenses + card expense total repayable`
 - `Actual Cash Outflow = cash expenses + card payments`
 - `Net Asset Estimate = Cash Balance + Platform Cash Balance + Investment Holdings at Cost - Credit Card Outstanding`
 

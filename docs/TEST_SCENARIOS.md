@@ -116,6 +116,42 @@ Expected:
 - Net Asset Estimate = 38000
 - Credit Card page lists `12 months × 1000 THB estimated`
 
+## Credit Card Installment With Flat Interest
+
+Monthly-rate setup:
+
+- Opening Cash = 50000 THB
+- Credit Card limit = 100000 THB
+- Principal = 12000 THB over 12 months
+- Flat Interest = 1% monthly
+
+Expected:
+
+- Total Interest = 1440
+- Total Repayable = 13440
+- Estimated Amount / Month = 1120
+- Total Expense and Credit Card Outstanding increase by 13440 immediately
+- Available Credit = 86560, Cash = 50000, Net Asset Estimate = 36560
+- A 1120 card payment makes Cash = 48880 and Outstanding = 12320; Expense and Net Asset stay unchanged
+
+Annual-rate setup:
+
+- Principal = 12000 THB over 6 months
+- Flat Interest = 12% annual
+
+Expected:
+
+- Total Interest = 720
+- Total Repayable = 12720
+- Estimated Amount / Month = 2120
+
+Rounding and compatibility:
+
+- `10000 / 3 months / 10% annual` gives interest `250`, total `10250`, and estimated monthly `3416.67`; do not reject the `0.01` multiplication remainder.
+- A legacy installment without interest fields remains no-interest with total repayable equal to principal.
+- Editing Flat Interest to No Interest clears rate metadata and returns expense/debt to principal.
+- Upload/load roundtrip preserves interest mode, period, rate, interest, total repayable, and estimated monthly amount.
+
 ## BTC 8-Decimal Holdings
 
 Setup:
@@ -141,7 +177,8 @@ Expected:
 - Credit card expense is allowed only for `type = expense`.
 - Card expense, payment, and opening debt must reference an active configured card and match its currency.
 - Card payment source must exist in Cash Settings.
-- Installment months must be an integer from 2 to 120; estimated monthly amount must be greater than 0 and match full amount divided by months after rounding.
+- Installment months must be an integer from 2 to 120; Flat Interest rate must be greater than 0 and no more than 100%, with a monthly or annual period.
+- Estimated monthly amount, total interest, and total repayable must match the Flat Rate terms after rounding; a monthly multiplication remainder is allowed.
 - Legacy local transactions referencing cash account exactly `Credit Card` are removed and equivalent remote rows are ignored.
 
 ## UI Smoke Test

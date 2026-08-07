@@ -95,7 +95,7 @@ Transaction ที่อยู่ใน pending สามารถกด `Edit` 
 
 หน้า `Transfer` ใช้บันทึกการย้ายเงินระหว่าง `Cash` และ `Investment Cash` ได้ทุกทิศทาง เช่น Dime THB -> KBank, Dime THB -> Binance TH หรือ Binance TH -> Dime THB โดย transfer เป็น internal movement ไม่ใช่ income/expense
 
-หน้า `Credit Card` แสดงยอดค้างและ available credit แยกตามบัตร พร้อมฟอร์มจ่ายบัตร การรูดบัตรบันทึกจากหน้า `Cash` โดยเลือก `Payment Source = Credit Card`; รายการนี้เพิ่ม expense และหนี้บัตรแต่ไม่ลด cash ส่วนการจ่ายบัตรลด cash และหนี้โดยไม่เพิ่ม expense ซ้ำ
+หน้า `Credit Card` แสดงยอดค้างและ available credit แยกตามบัตร พร้อมฟอร์มจ่ายบัตร การรูดบัตรบันทึกจากหน้า `Cash` โดยเลือก `Payment Source = Credit Card`; รายการนี้เพิ่ม expense และหนี้บัตรแต่ไม่ลด cash และรองรับรายการผ่อนแบบไม่มีดอกเบี้ยหรือ Flat-rate Interest รายเดือน/รายปี ส่วนการจ่ายบัตรลด cash และหนี้โดยไม่เพิ่ม expense ซ้ำ
 
 ## Local storage keys
 
@@ -218,9 +218,9 @@ Metrics หลัก:
 - `Opening Platform Cash` = รวม opening balance ที่ `account_group = investment_cash`
 - `Opening Holdings at Cost` = รวม opening investment holdings จาก `cost_basis`
 - `Cash Inflow` = รวม `cash_transactions` ที่ `type = income`
-- `Total Expense` = รวม cash และ credit-card expense transactions
+- `Total Expense` = รวม cash expense และยอดชำระรวมของ credit-card expense; รายการผ่อนมีดอกเบี้ยใช้เงินต้น + ดอกเบี้ยทั้งหมด
 - `Actual Cash Outflow` = cash-account expenses + credit card payments
-- `Credit Card Outstanding` = opening card debt + card expenses - card payments
+- `Credit Card Outstanding` = opening card debt + card expenses (รวมดอกเบี้ย Flat Rate ทั้งหมด) - card payments
 - `Buy from Cash` = buy cost ที่ `source_cash_group = cash`
 - `Buy from Platform Cash` = buy cost ที่ `source_cash_group = investment_cash`
 - `Total Buy` = `Buy from Cash + Buy from Platform Cash`
@@ -251,9 +251,12 @@ Transfer และ credit card payment ไม่เพิ่ม Expense กา�
 - Income รับเข้า Cash Account เท่านั้น; Credit Card ใช้เป็น payment source ของ Expense
 - `Pay Credit Card` ใช้ Cash Account เป็นแหล่งจ่าย และอนุญาตให้ยอดค้างติดลบได้กรณีจ่ายเกิน/มีเครดิต
 - `Opening Credit Card Balance` อยู่ในหน้า `Initial Data` และเพิ่มหนี้โดยไม่เพิ่ม expense ของช่วงที่เริ่ม track
-- `Purchase Mode = Installment` เก็บจำนวนงวดและยอดต่องวดโดยประมาณ แต่รับรู้ยอดซื้อเต็มเป็น Expense และหนี้ทันที เพราะวงเงินและภาระผูกพันเกิดจากยอดเต็ม
+- `Purchase Mode = Installment` เลือกได้ทั้ง `No Interest` และ `Flat-rate Interest` โดยอัตราดอกเบี้ยเป็นรายเดือนหรือรายปี
+- สูตรรายเดือนคือ `เงินต้น × อัตรา% × จำนวนเดือน`; สูตรรายปีคือ `เงินต้น × อัตรา% × จำนวนเดือน ÷ 12`
+- แอพเก็บเงินต้น ดอกเบี้ยรวม ยอดชำระรวม และยอดต่องวดโดยประมาณแยกกัน แล้วรับรู้ `ยอดชำระรวม = เงินต้น + ดอกเบี้ยรวม` เป็น Expense และหนี้ทันที
+- ยอดต่องวดเป็นค่าประมาณที่ปัด 2 ตำแหน่ง จึงอาจคูณจำนวนงวดแล้วต่างจากยอดชำระรวมเล็กน้อย; MVP ยังไม่ได้สร้างตารางงวดจริงหรือปรับงวดสุดท้าย
 - การจ่ายบัตรยังลดหนี้รวมของบัตรและไม่ได้ allocate ไปยัง installment purchase ใดโดยอัตโนมัติ
-- MVP ยังไม่รองรับ refund, statement closing/due dates หรือ cross-currency card payment
+- Flat Rate ในแอพไม่ใช่ APR/effective rate หรือ reducing-balance interest และ MVP ยังไม่รองรับ refund, statement closing/due dates หรือ cross-currency card payment
 
 ในหน้าแอพ Dashboard จะแสดง short description ใต้ metric cards และมี `Formula Reference` ท้ายหน้าเพื่อดูสูตรหลักโดยไม่ต้องกลับมาอ่าน README
 

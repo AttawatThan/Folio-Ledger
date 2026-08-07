@@ -94,6 +94,18 @@ document.querySelector('#cashForm select[name="paymentMode"]').addEventListener(
   renderCashInstallmentFields();
 });
 
+document.querySelector('#cashForm select[name="installmentInterestMode"]').addEventListener("change", () => {
+  renderCashInstallmentFields();
+});
+
+document.querySelector('#cashForm select[name="installmentInterestPeriod"]').addEventListener("change", () => {
+  renderCashInstallmentAmount();
+});
+
+document.querySelector('#cashForm input[name="installmentInterestRate"]').addEventListener("input", () => {
+  renderCashInstallmentAmount();
+});
+
 document.querySelector('#cashForm input[name="installmentMonths"]').addEventListener("input", () => {
   renderCashInstallmentAmount();
 });
@@ -317,7 +329,20 @@ function buildCashPayload(formData) {
   const currency = text(formData.get("currency")).toUpperCase();
   const paymentMode = accountGroup === "credit_card" && text(formData.get("paymentMode")) === "installment" ? "installment" : "one_time";
   const installmentMonths = paymentMode === "installment" ? Math.trunc(toNumber(formData.get("installmentMonths"))) : 0;
-  const installmentMonthlyAmount = calculateInstallmentMonthlyAmount(amount, installmentMonths);
+  const installmentInterestMode = paymentMode === "installment"
+    ? normalizeInstallmentInterestMode(formData.get("installmentInterestMode"))
+    : "none";
+  const installmentInterestPeriod = installmentInterestMode === "flat"
+    ? normalizeInstallmentInterestPeriod(formData.get("installmentInterestPeriod"))
+    : "";
+  const installmentInterestRate = installmentInterestMode === "flat" ? toNumber(formData.get("installmentInterestRate")) : 0;
+  const installmentTerms = calculateInstallmentTerms(
+    amount,
+    installmentMonths,
+    installmentInterestMode,
+    installmentInterestPeriod,
+    installmentInterestRate,
+  );
 
   return {
     table: SHEETS.cash,
@@ -336,7 +361,12 @@ function buildCashPayload(formData) {
       credit_card_id: selectedCard?.id || "",
       payment_mode: paymentMode,
       installment_months: installmentMonths,
-      installment_monthly_amount: installmentMonthlyAmount,
+      installment_monthly_amount: installmentTerms.monthlyAmount,
+      installment_interest_mode: installmentInterestMode,
+      installment_interest_period: installmentInterestPeriod,
+      installment_interest_rate: installmentInterestRate,
+      installment_total_interest: installmentTerms.totalInterest,
+      installment_total_repayable: installmentTerms.totalRepayable,
       amount,
       currency,
       note: text(formData.get("note")),
@@ -344,9 +374,15 @@ function buildCashPayload(formData) {
     summary: {
       kind: type,
       label: accountGroup === "credit_card"
-        ? `${category} · ${account}${paymentMode === "installment" ? ` · ${installmentMonths} installments` : ""}`
+        ? `${category} · ${account}${installmentSummarySuffix({
+          payment_mode: paymentMode,
+          installment_months: installmentMonths,
+          installment_interest_mode: installmentInterestMode,
+          installment_interest_period: installmentInterestPeriod,
+          installment_interest_rate: installmentInterestRate,
+        })}`
         : category,
-      amount,
+      amount: paymentMode === "installment" ? installmentTerms.totalRepayable : amount,
       currency,
     },
   };
@@ -801,6 +837,9 @@ function fillCashForm(entry) {
   form.elements.account.value = entry.data.credit_card_id || entry.data.account;
   form.elements.paymentMode.value = normalizePaymentMode(entry.data.payment_mode);
   form.elements.installmentMonths.value = Number(entry.data.installment_months || 0) || "";
+  form.elements.installmentInterestMode.value = normalizeInstallmentInterestMode(entry.data.installment_interest_mode);
+  form.elements.installmentInterestPeriod.value = normalizeInstallmentInterestPeriod(entry.data.installment_interest_period);
+  form.elements.installmentInterestRate.value = Number(entry.data.installment_interest_rate || 0) || "";
   form.elements.amount.value = entry.data.amount;
   form.elements.currency.value = entry.data.currency;
   form.elements.note.value = entry.data.note;
@@ -991,9 +1030,40 @@ function validateTransaction(entry) {
         const months = Number(entry.data.installment_months);
         if (!Number.isInteger(months) || months < 2 || months > 120) errors.push("Installment months must be an integer from 2 to 120");
         if (!(Number(entry.data.installment_monthly_amount) > 0)) errors.push("Estimated installment amount must be greater than 0");
-        const expectedMonthlyAmount = calculateInstallmentMonthlyAmount(Number(entry.data.amount), months);
-        if (Math.abs(Number(entry.data.installment_monthly_amount) - expectedMonthlyAmount) > 0.005) {
-          errors.push("Estimated installment amount does not match amount divided by months");
+        const rawInterestMode = text(entry.data.installment_interest_mode);
+        const interestMode = normalizeInstallmentInterestMode(rawInterestMode);
+        const rawInterestPeriod = text(entry.data.installment_interest_period);
+        const interestPeriod = normalizeInstallmentInterestPeriod(rawInterestPeriod);
+        const interestRate = Number(entry.data.installment_interest_rate);
+        if (rawInterestMode && !["none", "flat"].includes(rawInterestMode)) errors.push("Installment interest mode must be none or flat");
+        if (interestMode === "flat") {
+          if (!["monthly", "annual"].includes(rawInterestPeriod)) errors.push("Interest rate period must be monthly or annual");
+          if (!Number.isFinite(interestRate) || interestRate <= 0 || interestRate > 100) {
+            errors.push("Interest rate must be greater than 0 and no more than 100 percent");
+          }
+        }
+        const expectedTerms = calculateInstallmentTerms(
+          Number(entry.data.amount),
+          months,
+          interestMode,
+          interestPeriod,
+          interestRate,
+        );
+        if (!moneyMatches(entry.data.installment_monthly_amount, expectedTerms.monthlyAmount)) {
+          errors.push("Estimated installment amount does not match the installment terms");
+        }
+        const hasInterestMetadata = [
+          "installment_interest_mode",
+          "installment_interest_period",
+          "installment_interest_rate",
+          "installment_total_interest",
+          "installment_total_repayable",
+        ].some((field) => Object.prototype.hasOwnProperty.call(entry.data, field));
+        if (hasInterestMetadata && !moneyMatches(entry.data.installment_total_interest, expectedTerms.totalInterest)) {
+          errors.push("Total installment interest does not match the installment terms");
+        }
+        if (hasInterestMetadata && !moneyMatches(entry.data.installment_total_repayable, expectedTerms.totalRepayable)) {
+          errors.push("Total repayable does not match principal plus interest");
         }
       }
     } else if (!state.cashSettings.accounts.includes(entry.data.account)) {
@@ -1322,11 +1392,13 @@ function renderDashboard() {
   const cashTotals = entries.reduce(
     (next, entry) => {
       if (entry.table !== SHEETS.cash) return next;
-      const amount = Number(entry.data.amount || 0);
-      if (entry.data.type === "income") next.income += amount;
+      const principalAmount = Number(entry.data.amount || 0);
+      if (entry.data.type === "income") next.income += principalAmount;
       if (entry.data.type === "expense") {
-        next.expense += amount;
-        if (cashTransactionAccountGroup(entry) === "cash") next.cashOutflow += amount;
+        next.expense += cashTransactionAccountGroup(entry) === "credit_card"
+          ? creditCardExpenseAmount(entry)
+          : principalAmount;
+        if (cashTransactionAccountGroup(entry) === "cash") next.cashOutflow += principalAmount;
       }
       return next;
     },
@@ -1470,7 +1542,7 @@ function cashTransactionAccountGroup(entry) {
 function creditCardBalances(entries) {
   return entries.reduce((balances, entry) => {
     if (entry.table === SHEETS.cash && entry.data.type === "expense" && cashTransactionAccountGroup(entry) === "credit_card") {
-      addToGroup(balances, entry.data.credit_card_id || "Unassigned", Number(entry.data.amount || 0));
+      addToGroup(balances, entry.data.credit_card_id || "Unassigned", creditCardExpenseAmount(entry));
     }
     if (entry.table === SHEETS.movement && entry.data.movement_type === "opening_credit_card_balance") {
       addToGroup(balances, entry.data.credit_card_id || "Unassigned", Number(entry.data.amount || 0));
@@ -1502,13 +1574,20 @@ function renderCreditCardInstallments(entries) {
     element.innerHTML = '<div class="history-empty">No installment purchases.</div>';
     return;
   }
-  element.innerHTML = installments.map((entry) => `
-    <article class="history-row">
-      <small>${escapeHtml(entry.data.date)}<br>${escapeHtml(entry.data.account)}</small>
-      <div><strong>${escapeHtml(entry.data.category)}</strong><br><small>${Number(entry.data.installment_months)} months × ${formatMoney(entry.data.installment_monthly_amount)} ${escapeHtml(entry.data.currency)} estimated</small></div>
-      <strong>${formatMoney(entry.data.amount)} ${escapeHtml(entry.data.currency)}</strong>
-    </article>
-  `).join("");
+  element.innerHTML = installments.map((entry) => {
+    const terms = installmentTermsForData(entry.data);
+    const interestMode = normalizeInstallmentInterestMode(entry.data.installment_interest_mode);
+    const interestDetail = interestMode === "flat"
+      ? `${formatRate(entry.data.installment_interest_rate)}% ${escapeHtml(normalizeInstallmentInterestPeriod(entry.data.installment_interest_period))} flat rate`
+      : "No interest";
+    return `
+      <article class="history-row">
+        <small>${escapeHtml(entry.data.date)}<br>${escapeHtml(entry.data.account)}</small>
+        <div><strong>${escapeHtml(entry.data.category)}</strong><br><small>${Number(entry.data.installment_months)} months × ${formatMoney(terms.monthlyAmount)} ${escapeHtml(entry.data.currency)} estimated · ${interestDetail}<br>Principal ${formatMoney(entry.data.amount)} · Interest ${formatMoney(terms.totalInterest)}</small></div>
+        <strong>${formatMoney(terms.totalRepayable)} ${escapeHtml(entry.data.currency)}</strong>
+      </article>
+    `;
+  }).join("");
 }
 
 function renderCreditCardBalanceList(elementId, balances, includeLimit = false) {
@@ -1634,8 +1713,12 @@ function renderSummary() {
   const totals = state.pending.reduce(
     (next, entry) => {
       const amount = Number(entry.summary?.amount || 0);
-      if (entry.table === SHEETS.cash && entry.summary.kind === "income") next.income += amount;
-      if (entry.table === SHEETS.cash && entry.summary.kind === "expense") next.expense += amount;
+      if (entry.table === SHEETS.cash && entry.summary.kind === "income") next.income += Number(entry.data.amount || 0);
+      if (entry.table === SHEETS.cash && entry.summary.kind === "expense") {
+        next.expense += cashTransactionAccountGroup(entry) === "credit_card"
+          ? creditCardExpenseAmount(entry)
+          : Number(entry.data.amount || 0);
+      }
       if (entry.table === SHEETS.investment && entry.data.action === "buy") next.invested += amount;
       if (entry.table === SHEETS.openingHolding) next.invested += amount;
       return next;
@@ -1741,33 +1824,116 @@ function renderCashInstallmentFields() {
   const form = document.getElementById("cashForm");
   const isCreditCard = form.elements.type.value === "expense" && form.elements.accountGroup.value === "credit_card";
   const isInstallment = isCreditCard && form.elements.paymentMode.value === "installment";
+  const hasInterest = isInstallment && form.elements.installmentInterestMode.value === "flat";
   document.getElementById("cashPaymentModeField").classList.toggle("hidden", !isCreditCard);
   document.getElementById("cashInstallmentMonthsField").classList.toggle("hidden", !isInstallment);
+  document.getElementById("cashInstallmentInterestModeField").classList.toggle("hidden", !isInstallment);
+  document.getElementById("cashInstallmentInterestPeriodField").classList.toggle("hidden", !hasInterest);
+  document.getElementById("cashInstallmentInterestRateField").classList.toggle("hidden", !hasInterest);
+  document.getElementById("cashInstallmentTotalInterestField").classList.toggle("hidden", !isInstallment);
+  document.getElementById("cashInstallmentTotalRepayableField").classList.toggle("hidden", !isInstallment);
   document.getElementById("cashInstallmentAmountField").classList.toggle("hidden", !isInstallment);
+  document.getElementById("cashAmountLabel").textContent = isInstallment ? "Amount / Principal" : "Amount";
   form.elements.paymentMode.disabled = !isCreditCard;
   form.elements.installmentMonths.disabled = !isInstallment;
   form.elements.installmentMonths.required = isInstallment;
+  form.elements.installmentInterestMode.disabled = !isInstallment;
+  form.elements.installmentInterestPeriod.disabled = !hasInterest;
+  form.elements.installmentInterestPeriod.required = hasInterest;
+  form.elements.installmentInterestRate.disabled = !hasInterest;
+  form.elements.installmentInterestRate.required = hasInterest;
   if (!isCreditCard) form.elements.paymentMode.value = "one_time";
-  if (!isInstallment) form.elements.installmentMonths.value = "";
+  if (!isInstallment) {
+    form.elements.installmentMonths.value = "";
+    form.elements.installmentInterestMode.value = "none";
+  }
+  if (!hasInterest) {
+    form.elements.installmentInterestPeriod.value = "monthly";
+    form.elements.installmentInterestRate.value = "";
+  }
   renderCashInstallmentAmount();
 }
 
 function renderCashInstallmentAmount() {
   const form = document.getElementById("cashForm");
-  const monthlyAmount = calculateInstallmentMonthlyAmount(
+  const terms = calculateInstallmentTerms(
     toNumber(form.elements.amount.value),
     Math.trunc(toNumber(form.elements.installmentMonths.value)),
+    normalizeInstallmentInterestMode(form.elements.installmentInterestMode.value),
+    normalizeInstallmentInterestPeriod(form.elements.installmentInterestPeriod.value),
+    toNumber(form.elements.installmentInterestRate.value),
   );
-  document.getElementById("cashInstallmentMonthlyAmount").value = formatMoney(monthlyAmount);
+  document.getElementById("cashInstallmentMonthlyAmount").value = formatMoney(terms.monthlyAmount);
+  document.getElementById("cashInstallmentTotalInterest").value = formatMoney(terms.totalInterest);
+  document.getElementById("cashInstallmentTotalRepayable").value = formatMoney(terms.totalRepayable);
 }
 
-function calculateInstallmentMonthlyAmount(amount, months) {
-  if (!(Number(amount) > 0) || !Number.isInteger(Number(months)) || Number(months) < 2) return 0;
-  return Number((Number(amount) / Number(months)).toFixed(2));
+function calculateInstallmentTerms(amount, months, interestMode = "none", interestPeriod = "", interestRate = 0) {
+  const principal = roundMoney(amount);
+  const normalizedMonths = Number(months);
+  if (!(principal > 0) || !Number.isInteger(normalizedMonths) || normalizedMonths < 2) {
+    return { monthlyAmount: 0, totalInterest: 0, totalRepayable: 0 };
+  }
+
+  const mode = normalizeInstallmentInterestMode(interestMode);
+  const period = normalizeInstallmentInterestPeriod(interestPeriod);
+  const rate = Number(interestRate);
+  let totalInterest = 0;
+  if (mode === "flat" && Number.isFinite(rate) && rate > 0) {
+    const periodMultiplier = period === "annual" ? normalizedMonths / 12 : normalizedMonths;
+    totalInterest = roundMoney(principal * (rate / 100) * periodMultiplier);
+  }
+  const totalRepayable = roundMoney(principal + totalInterest);
+  return {
+    monthlyAmount: roundMoney(totalRepayable / normalizedMonths),
+    totalInterest,
+    totalRepayable,
+  };
+}
+
+function installmentTermsForData(data) {
+  return calculateInstallmentTerms(
+    Number(data.amount),
+    Number(data.installment_months),
+    normalizeInstallmentInterestMode(data.installment_interest_mode),
+    normalizeInstallmentInterestPeriod(data.installment_interest_period),
+    Number(data.installment_interest_rate),
+  );
+}
+
+function installmentSummarySuffix(data) {
+  if (normalizePaymentMode(data.payment_mode) !== "installment") return "";
+  const base = ` · ${Number(data.installment_months)} installments`;
+  if (normalizeInstallmentInterestMode(data.installment_interest_mode) !== "flat") return base;
+  return `${base} · ${formatRate(data.installment_interest_rate)}% ${normalizeInstallmentInterestPeriod(data.installment_interest_period)} flat`;
+}
+
+function creditCardExpenseAmount(entry) {
+  if (normalizePaymentMode(entry.data.payment_mode) !== "installment") return Number(entry.data.amount || 0);
+  const totalRepayable = installmentTermsForData(entry.data).totalRepayable;
+  return totalRepayable > 0 ? totalRepayable : Number(entry.data.amount || 0);
 }
 
 function normalizePaymentMode(value) {
   return text(value) === "installment" ? "installment" : "one_time";
+}
+
+function normalizeInstallmentInterestMode(value) {
+  return text(value) === "flat" ? "flat" : "none";
+}
+
+function normalizeInstallmentInterestPeriod(value) {
+  return text(value) === "annual" ? "annual" : "monthly";
+}
+
+function roundMoney(value) {
+  const number = Number(value);
+  return Number.isFinite(number) ? Number(number.toFixed(2)) : 0;
+}
+
+function moneyMatches(actual, expected) {
+  const number = Number(actual);
+  return Number.isFinite(number) && Math.abs(number - Number(expected)) <= 0.005;
 }
 
 function renderCreditCardDropdowns() {
@@ -2469,6 +2635,7 @@ function transactionFromSheetRow(table, data) {
   const isCash = table === SHEETS.cash;
   const isMovement = table === SHEETS.movement;
   const isOpeningHolding = table === SHEETS.openingHolding;
+  const normalizedData = normalizeSheetData(table, data);
   const id = isCash
     ? `sheet:${table}:${data.transaction_id || data.created_at || crypto.randomUUID()}`
     : isMovement
@@ -2477,20 +2644,24 @@ function transactionFromSheetRow(table, data) {
         ? `sheet:${table}:${data.holding_id || data.created_at || crypto.randomUUID()}`
         : `sheet:${table}:${data.investment_id || data.created_at || crypto.randomUUID()}`;
   const createdAt = text(data.created_at) || new Date().toISOString();
-  const amount = isCash || isMovement
-    ? toNumber(data.amount)
-    : isOpeningHolding
-      ? toNumber(data.cost_basis)
-      : toNumber(data.total_amount);
-  const currency = text(data.currency).toUpperCase();
-  const movementType = normalizeMovementType(data.movement_type);
-  const label = isCash
-    ? (text(data.account_group) === "credit_card"
-      ? `${text(data.category)} · ${text(data.account)}${normalizePaymentMode(data.payment_mode) === "installment" ? ` · ${toNumber(data.installment_months)} installments` : ""}`
-      : text(data.category))
+  const amount = isCash
+    ? (normalizedData.type === "expense" && normalizedData.account_group === "credit_card"
+      ? creditCardExpenseAmount({ data: normalizedData })
+      : normalizedData.amount)
     : isMovement
-      ? movementSummaryLabel(data)
-      : text(data.ticker || data.asset_name);
+      ? normalizedData.amount
+    : isOpeningHolding
+      ? normalizedData.cost_basis
+      : normalizedData.total_amount;
+  const currency = normalizedData.currency;
+  const movementType = normalizeMovementType(normalizedData.movement_type);
+  const label = isCash
+    ? (normalizedData.account_group === "credit_card"
+      ? `${normalizedData.category} · ${normalizedData.account}${installmentSummarySuffix(normalizedData)}`
+      : normalizedData.category)
+    : isMovement
+      ? movementSummaryLabel(normalizedData)
+      : text(normalizedData.ticker || normalizedData.asset_name);
 
   return {
     table,
@@ -2499,9 +2670,9 @@ function transactionFromSheetRow(table, data) {
     updatedAt: createdAt,
     uploadedAt: createdAt,
     status: "uploaded",
-    data: normalizeSheetData(table, data),
+    data: normalizedData,
     summary: {
-      kind: isCash ? text(data.type) : isMovement ? movementType : isOpeningHolding ? "opening_investment" : "investment",
+      kind: isCash ? normalizedData.type : isMovement ? movementType : isOpeningHolding ? "opening_investment" : "investment",
       label,
       amount,
       currency,
@@ -2525,6 +2696,23 @@ function movementSummaryLabel(data) {
 
 function normalizeSheetData(table, data) {
   if (table === SHEETS.cash) {
+    const amount = toNumber(data.amount);
+    const paymentMode = normalizePaymentMode(data.payment_mode);
+    const installmentMonths = paymentMode === "installment" ? toNumber(data.installment_months) : 0;
+    const installmentInterestMode = paymentMode === "installment"
+      ? normalizeInstallmentInterestMode(data.installment_interest_mode)
+      : "none";
+    const installmentInterestPeriod = installmentInterestMode === "flat"
+      ? normalizeInstallmentInterestPeriod(data.installment_interest_period)
+      : "";
+    const installmentInterestRate = installmentInterestMode === "flat" ? toNumber(data.installment_interest_rate) : 0;
+    const calculatedTerms = calculateInstallmentTerms(
+      amount,
+      installmentMonths,
+      installmentInterestMode,
+      installmentInterestPeriod,
+      installmentInterestRate,
+    );
     return {
       transaction_id: text(data.transaction_id),
       created_at: text(data.created_at),
@@ -2534,10 +2722,21 @@ function normalizeSheetData(table, data) {
       account_group: text(data.account_group) === "credit_card" ? "credit_card" : "cash",
       account: text(data.account),
       credit_card_id: text(data.credit_card_id),
-      payment_mode: normalizePaymentMode(data.payment_mode),
-      installment_months: toNumber(data.installment_months),
-      installment_monthly_amount: toNumber(data.installment_monthly_amount),
-      amount: toNumber(data.amount),
+      payment_mode: paymentMode,
+      installment_months: installmentMonths,
+      installment_monthly_amount: paymentMode === "installment"
+        ? (toNumber(data.installment_monthly_amount) || calculatedTerms.monthlyAmount)
+        : 0,
+      installment_interest_mode: installmentInterestMode,
+      installment_interest_period: installmentInterestPeriod,
+      installment_interest_rate: installmentInterestRate,
+      installment_total_interest: paymentMode === "installment"
+        ? toNumber(data.installment_total_interest)
+        : 0,
+      installment_total_repayable: paymentMode === "installment"
+        ? (toNumber(data.installment_total_repayable) || calculatedTerms.totalRepayable)
+        : 0,
+      amount,
       currency: text(data.currency).toUpperCase(),
       note: text(data.note),
     };
@@ -2685,6 +2884,12 @@ function formatMoney(value) {
   return new Intl.NumberFormat("en-US", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
+  }).format(Number(value || 0));
+}
+
+function formatRate(value) {
+  return new Intl.NumberFormat("en-US", {
+    maximumFractionDigits: 4,
   }).format(Number(value || 0));
 }
 
