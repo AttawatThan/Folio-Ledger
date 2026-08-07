@@ -18,6 +18,11 @@ const SHEET_HEADERS = {
     "payment_mode",
     "installment_months",
     "installment_monthly_amount",
+    "installment_interest_mode",
+    "installment_interest_period",
+    "installment_interest_rate",
+    "installment_total_interest",
+    "installment_total_repayable",
   ],
   investment_transactions: [
     "investment_id",

@@ -32,7 +32,8 @@ It is a static personal finance and investment ledger:
 - Investment buy converts cash/platform cash into investment holdings at cost.
 - Investment holdings use cost basis, not market value.
 - Credit card expenses increase expense and card debt without reducing cash.
-- Installment purchases recognize the full purchase amount as expense and card debt immediately; months and estimated monthly amount are schedule metadata only.
+- No-interest installment purchases recognize the full principal as expense and card debt immediately.
+- Flat-interest installment purchases recognize the full total repayable (principal plus all interest) as expense and card debt immediately; months and estimated monthly amount are schedule metadata only.
 - Credit card payments reduce cash and card debt without creating expense again.
 - Net Asset Estimate subtracts credit card outstanding.
 - `no-cors` upload can produce false-positive local upload success; this is documented as a known limitation.

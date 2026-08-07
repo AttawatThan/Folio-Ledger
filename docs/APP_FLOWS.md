@@ -9,7 +9,9 @@
 
 For an expense, the user can select `Payment Source = Credit Card`. The account dropdown then uses active cards from Credit Card Settings, the card currency is applied, expense increases immediately, and cash remains unchanged.
 
-For `Purchase Mode = Installment`, the user enters 2-120 months. The app stores the full purchase amount plus installment months and an estimated monthly amount. The full amount affects expense, card outstanding, available credit, and net worth immediately; later card payments remain aggregate and are not linked to a plan.
+For `Purchase Mode = Installment`, the user enters 2-120 months and chooses `No Interest` or `Flat-rate Interest`. Flat interest requires a Monthly/Annual rate period and a percentage rate. Changing principal, months, rate period, or rate recalculates total interest, total repayable, and estimated monthly amount. Switching back to no interest or one-time clears stale interest metadata.
+
+The app keeps `amount` as purchase principal. Monthly Flat Rate interest is `principal * rate% * months`; Annual Flat Rate interest is `principal * rate% * months / 12`. The full total repayable affects expense, card outstanding, available credit, and net worth immediately; later card payments remain aggregate and are not linked to a plan. Estimated monthly amount is rounded metadata, not a generated payment schedule.
 
 ## Credit Card
 

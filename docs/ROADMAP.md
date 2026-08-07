@@ -9,6 +9,7 @@ These items are not implemented in the current MVP.
 - Separate fee transaction type
 - Better migration path if Sheet headers change
 - Credit card refunds, automatic payment allocation, statement cycles, due dates, and cross-currency payments
+- Reducing-balance/APR credit-card installment interest, monthly interest recognition, generated installment schedules, and final-payment rounding allocation
 - Other Assets model for houses, vehicles, and other non-investment assets
 
 ## Loan Features Beyond Personal-Loan MVP
