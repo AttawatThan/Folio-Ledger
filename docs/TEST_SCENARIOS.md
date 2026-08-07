@@ -69,6 +69,70 @@ Expected:
 - Holdings Estimate shows `151 units`
 - No floating-point display such as `150.99999998`
 
+## Loan Disbursement Does Not Change Net Asset
+
+Setup:
+
+- Opening Cash: KBank = 1000
+- Personal-loan disbursement to KBank = 10000
+
+Expected:
+
+- Cash Balance = 11000
+- Loan Principal Outstanding = 10000
+- Net Asset Estimate remains 1000
+- No loan interest expense is created
+
+## Loan Regular Payment With Actual Split
+
+Setup:
+
+- Opening Cash: KBank = 20000
+- Opening Loan Balance = 10000
+- Actual regular payment = 1200, split into principal 1000, interest 180, fee 20
+
+Expected:
+
+- Cash Balance = 18800
+- Loan Principal Outstanding = 9000
+- Loan Interest Expense = 180
+- Loan Fee Expense = 20
+- Net Asset Estimate decreases by 200 from its pre-payment value
+- Allocation mode is `exact`
+
+## Loan Extra Principal And Forecast Modes
+
+Setup:
+
+- Active fixed reducing-balance loan with known outstanding balance, fixed rate, scheduled payment, and remaining term
+- Extra payment allocated fully to principal = 5000
+
+Expected:
+
+- Cash decreases by 5000
+- Loan Principal Outstanding decreases by 5000
+- Net Asset Estimate is unchanged by the principal-only payment
+- “Keep payment” forecast has fewer remaining installments
+- “Keep term” forecast has a lower estimated payment
+- Neither forecast creates pending/uploaded future transactions
+
+## Exact Balance Reconciliation And Settlement
+
+Setup:
+
+- Prior payments contain estimated allocations
+- Lender statement reports an exact outstanding balance
+- Later, lender provides a dated settlement quote with exact principal/interest/fee allocation
+
+Expected:
+
+- Reconciliation uses the lender-reported balance as authoritative from that event
+- Prior events remain append-only
+- Settlement deducts the exact total cash paid
+- Principal, interest, and fee follow the lender quote
+- Loan closes only when reconciled outstanding principal is zero
+- A formula-only estimate cannot close the loan
+
 ## Validation
 
 - Cash amount must be greater than 0.
@@ -78,6 +142,16 @@ Expected:
 - Transfer amount must be greater than 0.
 - Transfer from/to cannot be the same type + account.
 - Opening holding units and cost basis must be greater than 0.
+- Loan must reference an existing Loan Catalog item and valid linked cash account.
+- Loan principal, payment total, and term must be greater than 0 where applicable.
+- Loan rate cannot be negative; rate unit must be `annual` or `monthly`.
+- Payment principal, interest, and fee cannot be negative.
+- For exact allocation, principal + interest + fee must equal the actual payment total.
+- Principal reduction cannot exceed the current outstanding principal unless reconciled by an exact lender-reported balance/settlement.
+- `disbursement` and `opening_balance` cannot both initialize the same loan balance.
+- `settlement` requires a lender quote with allocation mode `exact` and cannot use estimate-only values.
+- `settlement` requires a lender-reported zero balance and a quote/reference in Note.
+- Closed loans reject new regular/extra payments.
 
 ## UI Smoke Test
 

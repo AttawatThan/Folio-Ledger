@@ -2,6 +2,7 @@ const STORAGE_KEYS = {
   cashSettings: "assetTrackerCashSettings",
   endpoint: "assetTrackerEndpoint",
   investmentSettings: "assetTrackerInvestmentSettings",
+  loanSettings: "assetTrackerLoanSettings",
   legacyEntries: "assetTrackerRecentEntries",
   pending: "assetTrackerPendingTransactions",
   uploaded: "assetTrackerUploadedTransactions",
@@ -20,11 +21,16 @@ const DEFAULT_INVESTMENT_SETTINGS = {
   assetHoldingAccounts: [],
 };
 
+const DEFAULT_LOAN_SETTINGS = {
+  loans: [],
+};
+
 const UNIT_DECIMAL_PLACES = 8;
 
 const SETTING_KEYS = {
   cash: "cash_dropdown_options",
   investment: "investment_dropdown_options",
+  loan: "loan_options",
 };
 
 const SHEETS = {
@@ -32,11 +38,14 @@ const SHEETS = {
   investment: "investment_transactions",
   movement: "account_movements",
   openingHolding: "investment_opening_holdings",
+  loan: "loan_transactions",
 };
 
 const editState = {
   cash: null,
   investment: null,
+  initialLoan: null,
+  loanPayment: null,
   movement: null,
   openingHolding: null,
   transfer: null,
@@ -46,6 +55,7 @@ const state = {
   cashSettings: readCashSettings(),
   endpoint: localStorage.getItem(STORAGE_KEYS.endpoint) || "",
   investmentSettings: readInvestmentSettings(),
+  loanSettings: readLoanSettings(),
   pending: readTransactions(STORAGE_KEYS.pending),
   uploaded: readTransactions(STORAGE_KEYS.uploaded),
   writeToken: localStorage.getItem(STORAGE_KEYS.writeToken) || "",
@@ -86,6 +96,22 @@ document.getElementById("openingHoldingForm").addEventListener("submit", (event)
 document.getElementById("transferForm").addEventListener("submit", (event) => {
   handleDraftSubmit(event, "transfer", buildTransferPayload);
 });
+
+document.getElementById("loanPaymentForm").addEventListener("submit", (event) => {
+  handleDraftSubmit(event, "loanPayment", buildLoanPaymentPayload);
+});
+
+document.getElementById("initialLoanForm").addEventListener("submit", (event) => {
+  handleDraftSubmit(event, "initialLoan", buildInitialLoanPayload);
+});
+
+document.querySelectorAll('#loanPaymentForm select[name="loanId"], #loanPaymentForm select[name="paymentType"], #loanPaymentForm select[name="allocationMode"], #loanPaymentForm select[name="forecastMode"], #loanPaymentForm input[name="amount"], #loanPaymentForm input[name="principalAmount"], #loanPaymentForm input[name="interestAmount"], #loanPaymentForm input[name="feeAmount"], #loanPaymentForm input[name="actualRemainingPrincipal"]').forEach((input) => {
+  input.addEventListener("input", renderLoanPaymentEstimate);
+  input.addEventListener("change", renderLoanPaymentEstimate);
+});
+
+document.querySelector('#initialLoanForm select[name="loanId"]').addEventListener("change", syncInitialLoanCurrency);
+document.querySelector('#initialLoanForm select[name="initialType"]').addEventListener("change", renderInitialLoanFields);
 
 document.querySelectorAll('#investmentForm input[name="units"], #investmentForm input[name="price"], #investmentForm input[name="fee"]').forEach((input) => {
   input.addEventListener("input", () => {
@@ -141,6 +167,14 @@ document.getElementById("cancelTransferEditButton").addEventListener("click", ()
   cancelEdit("transfer");
 });
 
+document.getElementById("cancelLoanPaymentEditButton").addEventListener("click", () => {
+  cancelEdit("loanPayment");
+});
+
+document.getElementById("cancelInitialLoanEditButton").addEventListener("click", () => {
+  cancelEdit("initialLoan");
+});
+
 document.getElementById("uploadButton").addEventListener("click", () => {
   uploadValidPendingTransactions();
 });
@@ -169,6 +203,10 @@ document.getElementById("addInvestmentAssetButton").addEventListener("click", ()
   appendInvestmentAssetRow();
 });
 
+document.getElementById("addLoanButton").addEventListener("click", () => {
+  appendLoanRow();
+});
+
 document.getElementById("clearPendingButton").addEventListener("click", () => {
   clearPendingDrafts();
 });
@@ -186,6 +224,9 @@ renderInvestmentDropdowns();
 renderMovementDropdowns();
 renderOpeningHoldingDropdowns();
 renderTransferDropdowns();
+renderLoanDropdowns();
+renderInitialLoanFields();
+renderLoanPaymentEstimate();
 renderInvestmentAmounts({ forceAmount: true });
 renderSettingsInputs();
 render();
@@ -233,6 +274,9 @@ function handleDraftSubmit(event, kind, buildPayload) {
   renderMovementDropdowns();
   renderOpeningHoldingDropdowns();
   renderTransferDropdowns();
+  renderLoanDropdowns();
+  renderInitialLoanFields();
+  renderLoanPaymentEstimate();
   investmentAmountManuallyEdited = false;
   renderInvestmentAmounts({ forceAmount: true });
   updateFormMode("cash");
@@ -240,6 +284,8 @@ function handleDraftSubmit(event, kind, buildPayload) {
   updateFormMode("movement");
   updateFormMode("openingHolding");
   updateFormMode("transfer");
+  updateFormMode("initialLoan");
+  updateFormMode("loanPayment");
   render();
 }
 
@@ -435,6 +481,130 @@ function buildTransferPayload(formData) {
   };
 }
 
+function buildInitialLoanPayload(formData) {
+  const loan = findLoan(formData.get("loanId"));
+  const eventType = text(formData.get("initialType")) === "opening_balance" ? "opening_balance" : "disbursement";
+  const principalAmount = toNumber(formData.get("principal"));
+  const balanceBefore = loan ? loanBalanceForId(loan.id, allLocalTransactions(), editState.initialLoan) : 0;
+  const currency = text(formData.get("currency")).toUpperCase();
+
+  return {
+    table: SHEETS.loan,
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    status: "pending",
+    data: {
+      loan_transaction_id: crypto.randomUUID(),
+      created_at: new Date().toISOString(),
+      date: text(formData.get("date")),
+      event_type: eventType,
+      loan_id: loan?.id || text(formData.get("loanId")),
+      loan_name: loan?.name || "",
+      lender: loan?.lender || "",
+      cash_account: eventType === "disbursement" ? text(formData.get("cashAccount")) : "",
+      principal_amount: principalAmount,
+      interest_amount: 0,
+      fee_amount: 0,
+      total_amount: principalAmount,
+      balance_after: balanceBefore + principalAmount,
+      balance_source: "reported",
+      allocation_mode: "exact",
+      currency,
+      note: text(formData.get("note")),
+    },
+    summary: {
+      kind: eventType,
+      label: `${eventType === "disbursement" ? "Loan disbursement" : "Opening loan"}: ${loan?.name || "Loan"}`,
+      amount: principalAmount,
+      currency,
+    },
+  };
+}
+
+function buildLoanPaymentPayload(formData) {
+  const createdAt = new Date().toISOString();
+  const paymentDate = text(formData.get("date"));
+  const loan = findLoan(formData.get("loanId"));
+  const eventType = normalizeLoanPaymentType(formData.get("paymentType"));
+  const allocationMode = text(formData.get("allocationMode")) === "exact" ? "exact" : "estimate";
+  const amountInput = toNumber(formData.get("amount"));
+  const feeAmount = Math.max(0, toNumber(formData.get("feeAmount")));
+  const editingEntry = editState.loanPayment ? state.pending.find((entry) => entry.id === editState.loanPayment) : null;
+  const orderCreatedAt = editingEntry?.createdAt || createdAt;
+  const balanceBefore = loan ? loanBalanceBeforeEvent(loan.id, paymentDate, orderCreatedAt, allLocalTransactions(), editState.loanPayment) : 0;
+  const estimate = calculateLoanPaymentEstimate(loan, balanceBefore, editState.loanPayment);
+  let totalAmount = amountInput;
+  const principalProvided = text(formData.get("principalAmount")) !== "";
+  let principalAmount = Math.max(0, toNumber(formData.get("principalAmount")));
+  let interestAmount = Math.max(0, toNumber(formData.get("interestAmount")));
+  let balanceAfter;
+  let balanceSource = "derived";
+
+  if (allocationMode === "estimate") {
+    if (!(totalAmount > 0)) {
+      totalAmount = eventType === "settlement"
+        ? balanceBefore + estimate.interest + feeAmount
+        : estimate.payment;
+    }
+    if (eventType === "extra_payment") {
+      interestAmount = 0;
+      principalAmount = Math.max(0, totalAmount - feeAmount);
+    } else if (eventType === "settlement") {
+      interestAmount = Math.min(Math.max(0, totalAmount - feeAmount), estimate.interest);
+      principalAmount = Math.min(balanceBefore, Math.max(0, totalAmount - interestAmount - feeAmount));
+    } else {
+      interestAmount = Math.min(Math.max(0, totalAmount - feeAmount), estimate.interest);
+      principalAmount = Math.min(balanceBefore, Math.max(0, totalAmount - interestAmount - feeAmount));
+    }
+    balanceAfter = Math.max(0, balanceBefore - principalAmount);
+  } else {
+    const reportedBalance = text(formData.get("actualRemainingPrincipal"));
+    if (reportedBalance !== "") {
+      balanceAfter = Math.max(0, toNumber(reportedBalance));
+      balanceSource = "reported";
+      const derivedPrincipal = balanceBefore - balanceAfter;
+      if (!principalProvided && derivedPrincipal >= 0) principalAmount = derivedPrincipal;
+    } else {
+      balanceAfter = Math.max(0, balanceBefore - principalAmount);
+    }
+  }
+
+  const currency = loan?.currency || "";
+  return {
+    table: SHEETS.loan,
+    id: crypto.randomUUID(),
+    createdAt,
+    updatedAt: createdAt,
+    status: "pending",
+    data: {
+      loan_transaction_id: crypto.randomUUID(),
+      created_at: createdAt,
+      date: paymentDate,
+      event_type: eventType,
+      loan_id: loan?.id || text(formData.get("loanId")),
+      loan_name: loan?.name || "",
+      lender: loan?.lender || "",
+      cash_account: text(formData.get("cashAccount")),
+      principal_amount: roundMoney(principalAmount),
+      interest_amount: roundMoney(interestAmount),
+      fee_amount: roundMoney(feeAmount),
+      total_amount: roundMoney(totalAmount),
+      balance_after: roundMoney(balanceAfter),
+      balance_source: balanceSource,
+      allocation_mode: allocationMode,
+      currency,
+      note: text(formData.get("note")),
+    },
+    summary: {
+      kind: eventType,
+      label: `${loanPaymentTypeLabel(eventType)}: ${loan?.name || "Loan"}`,
+      amount: totalAmount,
+      currency,
+    },
+  };
+}
+
 async function uploadValidPendingTransactions() {
   const validEntries = state.pending.filter((entry) => validateTransaction(entry).valid);
   setInlineStatus("uploadStatus", "Preparing upload...");
@@ -515,12 +685,13 @@ async function loadUploadedTransactionsFromSheet() {
   }
 
   try {
-    const remoteRows = await getRemoteTransactions([SHEETS.cash, SHEETS.investment, SHEETS.movement, SHEETS.openingHolding]);
+    const remoteRows = await getRemoteTransactions([SHEETS.cash, SHEETS.investment, SHEETS.movement, SHEETS.openingHolding, SHEETS.loan]);
     const uploaded = [
       ...remoteRows.cash.map((data) => transactionFromSheetRow(SHEETS.cash, data)),
       ...remoteRows.investment.map((data) => transactionFromSheetRow(SHEETS.investment, data)),
       ...remoteRows.movement.map((data) => transactionFromSheetRow(SHEETS.movement, data)),
       ...remoteRows.openingHolding.map((data) => transactionFromSheetRow(SHEETS.openingHolding, data)),
+      ...remoteRows.loan.map((data) => transactionFromSheetRow(SHEETS.loan, data)),
     ];
 
     state.uploaded = mergeTransactionsByRemoteId(state.uploaded, uploaded);
@@ -537,6 +708,7 @@ async function backupSettings() {
   await Promise.all([
     upsertRemoteSetting(SETTING_KEYS.cash, state.cashSettings),
     upsertRemoteSetting(SETTING_KEYS.investment, state.investmentSettings),
+    upsertRemoteSetting(SETTING_KEYS.loan, state.loanSettings),
   ]);
 }
 
@@ -600,6 +772,21 @@ function editPendingTransaction(id) {
     editState.openingHolding = id;
     showTab("initial");
     updateFormMode("openingHolding");
+    return;
+  }
+
+  if (entry.table === SHEETS.loan) {
+    if (["disbursement", "opening_balance"].includes(entry.data.event_type)) {
+      editState.initialLoan = id;
+      fillInitialLoanForm(entry);
+      showTab("initial");
+      updateFormMode("initialLoan");
+    } else {
+      editState.loanPayment = id;
+      fillLoanPaymentForm(entry);
+      showTab("loan");
+      updateFormMode("loanPayment");
+    }
   }
 }
 
@@ -617,6 +804,8 @@ function deleteTransaction(id) {
     if (editState.movement === entry.id) cancelEdit("movement");
     if (editState.openingHolding === entry.id) cancelEdit("openingHolding");
     if (editState.transfer === entry.id) cancelEdit("transfer");
+    if (editState.initialLoan === entry.id) cancelEdit("initialLoan");
+    if (editState.loanPayment === entry.id) cancelEdit("loanPayment");
   }
 
   if (uploadedIndex >= 0) {
@@ -706,6 +895,37 @@ function fillTransferForm(entry) {
   form.elements.note.value = entry.data.note;
 }
 
+function fillInitialLoanForm(entry) {
+  const form = document.getElementById("initialLoanForm");
+  renderLoanDropdowns();
+  form.elements.loanId.value = entry.data.loan_id;
+  form.elements.initialType.value = entry.data.event_type;
+  form.elements.cashAccount.value = entry.data.cash_account;
+  form.elements.principal.value = entry.data.principal_amount;
+  form.elements.date.value = entry.data.date;
+  form.elements.currency.value = entry.data.currency;
+  form.elements.note.value = entry.data.note;
+  renderInitialLoanFields();
+}
+
+function fillLoanPaymentForm(entry) {
+  const form = document.getElementById("loanPaymentForm");
+  renderLoanDropdowns();
+  form.elements.loanId.value = entry.data.loan_id;
+  form.elements.date.value = entry.data.date;
+  form.elements.paymentType.value = loanPaymentTypeForForm(entry.data.event_type);
+  form.elements.cashAccount.value = entry.data.cash_account;
+  form.elements.amount.value = entry.data.total_amount;
+  form.elements.allocationMode.value = entry.data.allocation_mode === "exact" ? "exact" : "estimate";
+  form.elements.principalAmount.value = entry.data.principal_amount;
+  form.elements.interestAmount.value = entry.data.interest_amount;
+  form.elements.feeAmount.value = entry.data.fee_amount;
+  form.elements.actualRemainingPrincipal.value = entry.data.balance_after;
+  form.elements.note.value = entry.data.note;
+  form.dataset.allocationMode = entry.data.allocation_mode === "exact" ? "exact" : "estimate";
+  renderLoanPaymentEstimate();
+}
+
 function cancelEdit(kind) {
   editState[kind] = null;
   const form = document.getElementById(`${kind}Form`);
@@ -716,6 +936,9 @@ function cancelEdit(kind) {
   renderMovementDropdowns();
   renderOpeningHoldingDropdowns();
   renderTransferDropdowns();
+  renderLoanDropdowns();
+  renderInitialLoanFields();
+  renderLoanPaymentEstimate();
   investmentAmountManuallyEdited = false;
   renderInvestmentAmounts({ forceAmount: true });
   updateFormMode(kind);
@@ -764,6 +987,22 @@ function updateFormMode(kind) {
       saveButtonId: "saveTransferButton",
       saveText: "Save Pending Transfer",
       updateText: "Update Pending Transfer",
+    },
+    initialLoan: {
+      cancelButtonId: "cancelInitialLoanEditButton",
+      editText: "Editing pending initial loan",
+      idleText: "Record cash received or a loan balance that existed before tracking",
+      saveButtonId: "saveInitialLoanButton",
+      saveText: "Save Pending Initial Loan",
+      updateText: "Update Pending Initial Loan",
+    },
+    loanPayment: {
+      cancelButtonId: "cancelLoanPaymentEditButton",
+      editText: "Editing pending loan payment",
+      idleText: "Compare an estimate with the exact allocation from your lender",
+      saveButtonId: "saveLoanPaymentButton",
+      saveText: "Save Pending Loan Payment",
+      updateText: "Update Pending Loan Payment",
     },
   }[kind];
 
@@ -831,6 +1070,69 @@ function validateTransaction(entry) {
       errors.push("Movement type is invalid");
     }
     if (!(Number(entry.data.amount) > 0)) errors.push("Amount must be greater than 0");
+  } else if (entry.table === SHEETS.loan) {
+    requireFields(entry.data, [
+      "loan_transaction_id",
+      "created_at",
+      "date",
+      "event_type",
+      "loan_id",
+      "loan_name",
+      "lender",
+      "currency",
+      "allocation_mode",
+      "balance_source",
+    ], errors);
+    const loan = findLoan(entry.data.loan_id);
+    const eventType = normalizeLoanEventType(entry.data.event_type);
+    const principalAmount = Number(entry.data.principal_amount || 0);
+    const interestAmount = Number(entry.data.interest_amount || 0);
+    const feeAmount = Number(entry.data.fee_amount || 0);
+    const totalAmount = Number(entry.data.total_amount || 0);
+    const balanceAfter = Number(entry.data.balance_after || 0);
+
+    if (!loan) errors.push("Loan must be set in Loan Settings");
+    if (loan && !loan.active) errors.push("Loan is inactive");
+    if (loan && text(entry.data.currency).toUpperCase() !== loan.currency) errors.push(`Loan currency must be ${loan.currency}`);
+    if (!["estimate", "exact"].includes(entry.data.allocation_mode)) errors.push("Loan allocation mode is invalid");
+    if (!["derived", "reported"].includes(entry.data.balance_source)) errors.push("Loan balance source is invalid");
+    if (!["disbursement", "opening_balance", "regular_payment", "extra_payment", "settlement"].includes(eventType)) {
+      errors.push("Loan event type is invalid");
+    }
+
+    if (["disbursement", "opening_balance"].includes(eventType)) {
+      if (!(principalAmount > 0)) errors.push("Initial loan principal must be greater than 0");
+      if (Math.abs(totalAmount - principalAmount) > 0.005) errors.push("Initial loan total must match principal");
+      if (eventType === "disbursement") {
+        requireFields(entry.data, ["cash_account"], errors);
+        validateCashAccountReference("cash", entry.data.cash_account, "Disbursement account", errors);
+      }
+      const duplicateInitial = allLocalTransactions().some((other) => other.id !== entry.id
+        && other.table === SHEETS.loan
+        && other.data.loan_id === entry.data.loan_id
+        && ["disbursement", "opening_balance"].includes(normalizeLoanEventType(other.data.event_type)));
+      if (duplicateInitial) errors.push("Loan already has an initial balance transaction");
+    } else {
+      requireFields(entry.data, ["cash_account"], errors);
+      validateCashAccountReference("cash", entry.data.cash_account, "Loan payment account", errors);
+      if (!(totalAmount > 0)) errors.push("Loan payment total must be greater than 0");
+      if (principalAmount < 0 || interestAmount < 0 || feeAmount < 0) errors.push("Loan payment components cannot be negative");
+      if (Math.abs(totalAmount - principalAmount - interestAmount - feeAmount) > 0.01) {
+        errors.push("Loan payment total must equal principal + interest + fee");
+      }
+      const balanceBefore = loanBalanceBeforeEvent(entry.data.loan_id, entry.data.date, entry.createdAt, allLocalTransactions(), entry.id);
+      if (!(balanceBefore > 0)) errors.push("Loan has no outstanding principal to pay");
+      if (entry.data.balance_source !== "reported" && principalAmount - balanceBefore > 0.01) errors.push("Principal payment cannot exceed outstanding principal");
+      if (entry.data.allocation_mode === "estimate" && Math.abs(balanceAfter - Math.max(0, balanceBefore - principalAmount)) > 0.01) {
+        errors.push("Remaining principal does not match the principal allocation");
+      }
+      if (eventType === "settlement") {
+        if (entry.data.allocation_mode !== "exact") errors.push("Settlement requires exact lender figures");
+        if (entry.data.balance_source !== "reported") errors.push("Settlement requires a lender-reported remaining balance");
+        if (balanceAfter > 0.005) errors.push("Settlement must leave a zero principal balance");
+        if (!text(entry.data.note)) errors.push("Settlement note must include the lender quote or reference");
+      }
+    }
   } else if (entry.table === SHEETS.openingHolding) {
     requireFields(entry.data, ["holding_id", "created_at", "date", "asset_name", "asset_type", "ticker", "account", "currency"], errors);
     const asset = findInvestmentAsset(entry.data.ticker);
@@ -886,20 +1188,32 @@ function saveSettings() {
     investmentCashAccounts: linesFromTextarea("investmentCashAccountsInput"),
     assetHoldingAccounts: linesFromTextarea("assetHoldingAccountsInput"),
   });
+  const loanRows = loansFromRows();
+  const loanSettingErrors = validateLoanCatalogRows(loanRows);
+  if (loanSettingErrors.length > 0) {
+    showToast(loanSettingErrors.slice(0, 2).join(" · "), "warning");
+    return;
+  }
+  const loanSettings = normalizeLoanSettings({ loans: loanRows });
 
   state.endpoint = endpoint;
   state.writeToken = writeToken;
   state.cashSettings = cashSettings;
   state.investmentSettings = investmentSettings;
+  state.loanSettings = loanSettings;
   localStorage.setItem(STORAGE_KEYS.endpoint, endpoint);
   localStorage.setItem(STORAGE_KEYS.writeToken, writeToken);
   localStorage.setItem(STORAGE_KEYS.cashSettings, JSON.stringify(cashSettings));
   localStorage.setItem(STORAGE_KEYS.investmentSettings, JSON.stringify(investmentSettings));
+  localStorage.setItem(STORAGE_KEYS.loanSettings, JSON.stringify(loanSettings));
   renderCashDropdowns();
   renderInvestmentDropdowns();
   renderMovementDropdowns();
   renderOpeningHoldingDropdowns();
   renderTransferDropdowns();
+  renderLoanDropdowns();
+  renderInitialLoanFields();
+  renderLoanPaymentEstimate();
   investmentAmountManuallyEdited = false;
   renderInvestmentAmounts({ forceAmount: true });
   renderSettingsInputs();
@@ -944,13 +1258,18 @@ function resetDropdownSettings() {
 
   state.cashSettings = normalizeCashSettings({});
   state.investmentSettings = normalizeInvestmentSettings({});
+  state.loanSettings = normalizeLoanSettings({});
   localStorage.setItem(STORAGE_KEYS.cashSettings, JSON.stringify(state.cashSettings));
   localStorage.setItem(STORAGE_KEYS.investmentSettings, JSON.stringify(state.investmentSettings));
+  localStorage.setItem(STORAGE_KEYS.loanSettings, JSON.stringify(state.loanSettings));
   renderCashDropdowns();
   renderInvestmentDropdowns();
   renderMovementDropdowns();
   renderOpeningHoldingDropdowns();
   renderTransferDropdowns();
+  renderLoanDropdowns();
+  renderInitialLoanFields();
+  renderLoanPaymentEstimate();
   investmentAmountManuallyEdited = false;
   renderInvestmentAmounts({ forceAmount: true });
   renderSettingsInputs();
@@ -975,8 +1294,11 @@ function clearAllLocalData() {
   state.uploaded = [];
   state.cashSettings = normalizeCashSettings({});
   state.investmentSettings = normalizeInvestmentSettings({});
+  state.loanSettings = normalizeLoanSettings({});
   editState.cash = null;
   editState.investment = null;
+  editState.initialLoan = null;
+  editState.loanPayment = null;
   editState.movement = null;
   editState.openingHolding = null;
   editState.transfer = null;
@@ -991,6 +1313,8 @@ function clearPendingDrafts() {
   state.pending = [];
   editState.cash = null;
   editState.investment = null;
+  editState.initialLoan = null;
+  editState.loanPayment = null;
   editState.movement = null;
   editState.openingHolding = null;
   editState.transfer = null;
@@ -1016,6 +1340,8 @@ function clearPendingAndHistory() {
   state.uploaded = [];
   editState.cash = null;
   editState.investment = null;
+  editState.initialLoan = null;
+  editState.loanPayment = null;
   editState.movement = null;
   editState.openingHolding = null;
   editState.transfer = null;
@@ -1031,12 +1357,17 @@ function resetLocalForms() {
   document.getElementById("movementForm").reset();
   document.getElementById("openingHoldingForm").reset();
   document.getElementById("transferForm").reset();
+  document.getElementById("initialLoanForm").reset();
+  document.getElementById("loanPaymentForm").reset();
   resetFormDates();
   renderCashDropdowns();
   renderInvestmentDropdowns();
   renderMovementDropdowns();
   renderOpeningHoldingDropdowns();
   renderTransferDropdowns();
+  renderLoanDropdowns();
+  renderInitialLoanFields();
+  renderLoanPaymentEstimate();
   investmentAmountManuallyEdited = false;
   renderInvestmentAmounts({ forceAmount: true });
   updateFormMode("cash");
@@ -1044,10 +1375,13 @@ function resetLocalForms() {
   updateFormMode("movement");
   updateFormMode("openingHolding");
   updateFormMode("transfer");
+  updateFormMode("initialLoan");
+  updateFormMode("loanPayment");
 }
 
 function render() {
   renderDashboard();
+  renderLoanPage();
   renderSummary();
   renderUploadList();
   renderHistory();
@@ -1056,6 +1390,8 @@ function render() {
 function renderDashboard() {
   const entries = allLocalTransactions();
   const balances = accountBalances(entries);
+  const loanBalanceGroups = loanBalances(entries);
+  const loanOutstanding = sumGroupValues(loanBalanceGroups);
   const openingCash = openingCashTotal(entries);
   const openingInvestmentCash = openingInvestmentCashTotal(entries);
   const openingInvestmentCostBasis = entries.reduce((total, entry) => total + openingHoldingCostBasis(entry), 0);
@@ -1075,12 +1411,16 @@ function renderDashboard() {
   const endingInvestmentCostBasis = openingInvestmentCostBasis + investmentBuyCost;
   const endingCash = sumGroupValues(balances.cash);
   const endingInvestmentCash = sumGroupValues(balances.investmentCash);
-  const netAssetEstimate = endingCash + endingInvestmentCash + endingInvestmentCostBasis;
+  const loanCosts = loanPaymentCosts(entries);
+  const totalLiabilities = loanOutstanding;
+  const netAssetEstimate = endingCash + endingInvestmentCash + endingInvestmentCostBasis - totalLiabilities;
 
   document.getElementById("dashboardOpeningCash").textContent = formatMoney(openingCash);
   document.getElementById("dashboardOpeningInvestmentCash").textContent = formatMoney(openingInvestmentCash);
   document.getElementById("dashboardIncome").textContent = formatMoney(cashTotals.income);
-  document.getElementById("dashboardExpense").textContent = formatMoney(cashTotals.expense);
+  document.getElementById("dashboardExpense").textContent = formatMoney(cashTotals.expense + loanCosts.cashOutflow);
+  document.getElementById("dashboardLoanOutstanding").textContent = formatMoney(loanOutstanding);
+  document.getElementById("dashboardTotalLiabilities").textContent = formatMoney(totalLiabilities);
   document.getElementById("dashboardInvestmentBuyFromCash").textContent = formatMoney(investmentBuyCostFromCash);
   document.getElementById("dashboardInvestmentBuyFromInvestmentCash").textContent = formatMoney(investmentBuyCostFromInvestmentCash);
   document.getElementById("dashboardInvestmentBuyTotal").textContent = formatMoney(investmentBuyCost);
@@ -1179,6 +1519,16 @@ function accountBalances(entries) {
         addToGroup(targetGroup, entry.data.source_cash_account || "Unassigned", -amount);
       }
 
+      if (entry.table === SHEETS.loan) {
+        const eventType = normalizeLoanEventType(entry.data.event_type);
+        if (eventType === "disbursement") {
+          addToGroup(balances.cash, entry.data.cash_account || "Unassigned", Number(entry.data.total_amount || 0));
+        }
+        if (["regular_payment", "extra_payment", "settlement"].includes(eventType)) {
+          addToGroup(balances.cash, entry.data.cash_account || "Unassigned", -Number(entry.data.total_amount || 0));
+        }
+      }
+
       return balances;
     },
     { cash: {}, investmentCash: {} },
@@ -1191,6 +1541,68 @@ function balanceGroupForCashGroup(balances, group) {
 
 function sumGroupValues(group) {
   return Object.values(group).reduce((total, amount) => total + Number(amount || 0), 0);
+}
+
+function loanBalances(entries) {
+  const loanEvents = entries.filter((entry) => entry.table === SHEETS.loan)
+    .sort((left, right) => `${left.data.date || ""}|${left.createdAt || ""}`.localeCompare(`${right.data.date || ""}|${right.createdAt || ""}`));
+  const balances = loanEvents.reduce((next, entry) => {
+    const eventType = normalizeLoanEventType(entry.data.event_type);
+    const principal = Number(entry.data.principal_amount || 0);
+    const loanId = entry.data.loan_id || "Unassigned";
+    if (["disbursement", "opening_balance"].includes(eventType)) addToGroup(next, loanId, principal);
+    if (["regular_payment", "extra_payment", "settlement"].includes(eventType)) {
+      if (entry.data.allocation_mode === "exact" && entry.data.balance_source === "reported" && Number.isFinite(Number(entry.data.balance_after))) {
+        next[loanId] = Math.max(0, Number(entry.data.balance_after));
+      } else {
+        addToGroup(next, loanId, -principal);
+      }
+    }
+    return next;
+  }, {});
+  Object.keys(balances).forEach((loanId) => {
+    balances[loanId] = Math.max(0, roundMoney(balances[loanId]));
+  });
+  return balances;
+}
+
+function loanBalanceForId(loanId, entries = allLocalTransactions(), excludeId = "") {
+  const filtered = excludeId ? entries.filter((entry) => entry.id !== excludeId) : entries;
+  return Number(loanBalances(filtered)[loanId] || 0);
+}
+
+function loanBalanceBeforeEvent(loanId, date, createdAt, entries = allLocalTransactions(), excludeId = "") {
+  const targetKey = `${text(date)}|${text(createdAt)}`;
+  const preceding = entries.filter((entry) => entry.id !== excludeId
+    && entry.table === SHEETS.loan
+    && entry.data.loan_id === loanId
+    && loanEventOrderKey(entry) < targetKey);
+  return loanBalanceForId(loanId, preceding);
+}
+
+function loanEventOrderKey(entry) {
+  return `${text(entry?.data?.date)}|${text(entry?.createdAt || entry?.data?.created_at)}`;
+}
+
+function loanPaymentCosts(entries) {
+  return entries.reduce((totals, entry) => {
+    if (entry.table !== SHEETS.loan || !["regular_payment", "extra_payment", "settlement"].includes(normalizeLoanEventType(entry.data.event_type))) return totals;
+    totals.interest += Number(entry.data.interest_amount || 0);
+    totals.fees += Number(entry.data.fee_amount || 0);
+    totals.cashOutflow += Number(entry.data.total_amount || 0);
+    return totals;
+  }, { interest: 0, fees: 0, cashOutflow: 0 });
+}
+
+function loanBalanceQuality(loanId, entries) {
+  const events = entries.filter((entry) => entry.table === SHEETS.loan && entry.data.loan_id === loanId)
+    .sort((left, right) => `${left.data.date || ""}|${left.createdAt || ""}`.localeCompare(`${right.data.date || ""}|${right.createdAt || ""}`));
+  return events.reduce((quality, entry) => {
+    const eventType = normalizeLoanEventType(entry.data.event_type);
+    if (!["regular_payment", "extra_payment", "settlement"].includes(eventType)) return quality;
+    if (entry.data.allocation_mode === "estimate") return "estimate";
+    return entry.data.balance_source === "reported" ? "exact" : quality;
+  }, "exact");
 }
 
 function investmentSourceCashGroup(entry) {
@@ -1295,6 +1707,9 @@ function renderSummary() {
       if (entry.table === SHEETS.cash && entry.summary.kind === "expense") next.expense += amount;
       if (entry.table === SHEETS.investment && entry.data.action === "buy") next.invested += amount;
       if (entry.table === SHEETS.openingHolding) next.invested += amount;
+      if (entry.table === SHEETS.loan && ["regular_payment", "extra_payment", "settlement"].includes(normalizeLoanEventType(entry.data.event_type))) {
+        next.expense += Number(entry.data.interest_amount || 0) + Number(entry.data.fee_amount || 0);
+      }
       return next;
     },
     { income: 0, expense: 0, invested: 0 },
@@ -1429,6 +1844,177 @@ function renderTransferDropdowns() {
   renderOptionsWithPlaceholder(form.elements.toAccount, cashAccountsForGroup(toGroup), cashAccountPlaceholder(toGroup));
 }
 
+function renderLoanDropdowns() {
+  const paymentForm = document.getElementById("loanPaymentForm");
+  const initialForm = document.getElementById("initialLoanForm");
+  const activeLoans = state.loanSettings.loans.filter((loan) => loan.active);
+  renderLoanOptions(paymentForm.elements.loanId, activeLoans, "Set up an active loan in Settings");
+  renderLoanOptions(initialForm.elements.loanId, activeLoans, "Set up an active loan in Settings");
+  renderOptionsWithPlaceholder(paymentForm.elements.cashAccount, state.cashSettings.accounts, "Set cash accounts in Settings");
+  renderOptionsWithPlaceholder(initialForm.elements.cashAccount, state.cashSettings.accounts, "Set cash accounts in Settings");
+  syncInitialLoanCurrency();
+}
+
+function renderLoanOptions(select, loans, placeholder) {
+  const previousValue = select.value;
+  const options = loans.map((loan) => `<option value="${escapeHtml(loan.id)}">${escapeHtml(loan.name)} · ${escapeHtml(loan.lender)}</option>`).join("");
+  select.innerHTML = `<option value="">${escapeHtml(placeholder)}</option>${options}`;
+  if (loans.some((loan) => loan.id === previousValue)) select.value = previousValue;
+}
+
+function syncInitialLoanCurrency() {
+  const form = document.getElementById("initialLoanForm");
+  const loan = findLoan(form.elements.loanId.value);
+  if (loan) form.elements.currency.value = loan.currency;
+}
+
+function renderInitialLoanFields() {
+  const form = document.getElementById("initialLoanForm");
+  const isDisbursement = form.elements.initialType.value !== "opening_balance";
+  document.getElementById("initialLoanCashAccountField").classList.toggle("hidden", !isDisbursement);
+  form.elements.cashAccount.required = isDisbursement;
+  syncInitialLoanCurrency();
+}
+
+function renderLoanPaymentEstimate() {
+  const form = document.getElementById("loanPaymentForm");
+  const loan = findLoan(form.elements.loanId.value);
+  const editingEntry = editState.loanPayment ? state.pending.find((entry) => entry.id === editState.loanPayment) : null;
+  const balanceBefore = loan
+    ? loanBalanceBeforeEvent(loan.id, form.elements.date.value || today, editingEntry?.createdAt || new Date().toISOString(), allLocalTransactions(), editState.loanPayment)
+    : 0;
+  const estimate = calculateLoanPaymentEstimate(loan, balanceBefore, editState.loanPayment);
+  const eventType = normalizeLoanPaymentType(form.elements.paymentType.value);
+  if (eventType === "settlement") {
+    form.elements.allocationMode.value = "exact";
+  }
+  const allocationMode = form.elements.allocationMode.value === "exact" ? "exact" : "estimate";
+  const previousAllocationMode = form.dataset.allocationMode || "estimate";
+  if (allocationMode === "exact" && previousAllocationMode !== "exact") {
+    form.elements.principalAmount.value = "";
+    form.elements.interestAmount.value = "";
+    form.elements.actualRemainingPrincipal.value = "";
+  }
+  form.dataset.allocationMode = allocationMode;
+  if (eventType === "settlement" && text(form.elements.actualRemainingPrincipal.value) === "") {
+    form.elements.actualRemainingPrincipal.value = "0";
+  }
+  const fee = Math.max(0, toNumber(form.elements.feeAmount.value));
+  let amount = toNumber(form.elements.amount.value);
+  if (!(amount > 0) && eventType === "settlement") amount = balanceBefore + estimate.interest + fee;
+  if (!(amount > 0)) amount = estimate.payment;
+  let interest = eventType === "extra_payment" ? 0 : Math.min(Math.max(0, amount - fee), estimate.interest);
+  let principal = eventType === "extra_payment"
+    ? Math.max(0, amount - fee)
+    : Math.min(balanceBefore, Math.max(0, amount - interest - fee));
+  let remaining = Math.max(0, balanceBefore - principal);
+
+  if (allocationMode === "exact") {
+    const reported = text(form.elements.actualRemainingPrincipal.value);
+    interest = Math.max(0, toNumber(form.elements.interestAmount.value));
+    principal = reported !== ""
+      ? Math.max(0, balanceBefore - toNumber(reported))
+      : Math.max(0, toNumber(form.elements.principalAmount.value));
+    remaining = reported !== "" ? Math.max(0, toNumber(reported)) : Math.max(0, balanceBefore - principal);
+  } else {
+    form.elements.principalAmount.value = principal > 0 ? roundMoney(principal).toFixed(2) : "";
+    form.elements.interestAmount.value = interest > 0 ? roundMoney(interest).toFixed(2) : "0.00";
+    form.elements.actualRemainingPrincipal.value = balanceBefore > 0 ? roundMoney(remaining).toFixed(2) : "";
+  }
+
+  document.querySelector('[data-loan-estimate="principal"]').textContent = formatMoney(principal);
+  document.querySelector('[data-loan-estimate="interest"]').textContent = formatMoney(interest);
+  document.querySelector('[data-loan-estimate="remaining"]').textContent = formatMoney(remaining);
+  document.querySelector('[data-loan-estimate="principal"]').previousElementSibling.textContent = allocationMode === "exact" ? "Principal Allocation" : "Estimated Principal";
+  document.querySelector('[data-loan-estimate="interest"]').previousElementSibling.textContent = allocationMode === "exact" ? "Interest Allocation" : "Estimated Interest";
+  document.querySelector('[data-loan-estimate="remaining"]').previousElementSibling.textContent = allocationMode === "exact" ? "Remaining Principal" : "Estimated Balance After Payment";
+  document.getElementById("loanExactAllocationFields").classList.toggle("loan-fields-muted", allocationMode !== "exact");
+  form.elements.principalAmount.readOnly = allocationMode !== "exact";
+  form.elements.interestAmount.readOnly = allocationMode !== "exact";
+  form.elements.actualRemainingPrincipal.readOnly = allocationMode !== "exact";
+  document.getElementById("loanForecastModeField").classList.toggle("hidden", eventType !== "extra_payment");
+  form.elements.note.required = eventType === "settlement";
+  form.elements.note.placeholder = eventType === "settlement"
+    ? "Required: lender settlement quote or reference"
+    : "Optional lender reference or payment detail";
+  document.getElementById("loanAllocationHelp").textContent = eventType === "settlement"
+    ? "Settlement requires the lender's exact allocation, a reported remaining principal of zero, and the settlement quote or reference in Note."
+    : allocationMode === "exact"
+      ? "Exact mode stores the lender allocation. Enter principal and interest, or enter the lender's remaining principal so the principal paid can be derived."
+    : "Estimate mode uses the stored reducing-balance terms. It is a planning reference and may differ from the lender statement.";
+  renderLoanForecast(loan, remaining, form.elements.forecastMode?.value || "reduce_term", estimate.payment);
+}
+
+function renderLoanPage() {
+  const entries = allLocalTransactions();
+  const balances = loanBalances(entries);
+  const outstanding = sumGroupValues(balances);
+  const activeLoans = state.loanSettings.loans.filter((loan) => loan.active);
+  const nextPayment = activeLoans.reduce((total, loan) => {
+    const balance = Number(balances[loan.id] || 0);
+    return total + (balance > 0 ? calculateLoanPaymentEstimate(loan, balance).payment : 0);
+  }, 0);
+
+  document.getElementById("loanTotalOutstanding").textContent = formatMoney(outstanding);
+  document.getElementById("loanEstimatedNextPayment").textContent = formatMoney(nextPayment);
+  const summary = document.getElementById("loanSummaryList");
+  if (state.loanSettings.loans.length === 0) {
+    summary.innerHTML = '<div class="history-empty">No loans configured. Add one in Settings.</div>';
+  } else {
+    summary.innerHTML = state.loanSettings.loans.map((loan) => {
+      const balance = Number(balances[loan.id] || 0);
+      const estimate = calculateLoanPaymentEstimate(loan, balance);
+      const quality = loanBalanceQuality(loan.id, entries) === "estimate" ? " · Estimated allocation" : "";
+      const status = balance <= 0.005 ? "Closed / no balance" : `${loanRateLabel(loan)} · Next estimate ${formatMoney(estimate.payment)} ${loan.currency}${quality}`;
+      return `<div class="metric-row"><span>${escapeHtml(loan.name)}<br><small>${escapeHtml(loan.lender)} · ${escapeHtml(status)}${loan.active ? "" : " · Inactive"}</small></span><strong>${formatMoney(balance)} ${escapeHtml(loan.currency)}</strong></div>`;
+    }).join("");
+  }
+
+  const selectedLoan = findLoan(document.getElementById("loanPaymentForm").elements.loanId.value)
+    || activeLoans.find((loan) => Number(balances[loan.id] || 0) > 0)
+    || activeLoans[0];
+  if (selectedLoan && !document.getElementById("loanPaymentForm").elements.loanId.value) {
+    document.getElementById("loanPaymentForm").elements.loanId.value = selectedLoan.id;
+  }
+  renderLoanForecast(selectedLoan, selectedLoan ? Number(balances[selectedLoan.id] || 0) : 0, document.getElementById("loanPaymentForm").elements.forecastMode?.value || "reduce_term");
+}
+
+function renderLoanForecast(loan, startingBalance, forecastMode = "reduce_term", referencePayment = 0) {
+  const element = document.getElementById("loanForecastList");
+  if (!loan || !(startingBalance > 0)) {
+    element.innerHTML = '<div class="history-empty">Choose a funded loan to see its forecast.</div>';
+    return;
+  }
+  let balance = startingBalance;
+  const baseEstimate = calculateLoanPaymentEstimate(loan, balance);
+  const payment = forecastMode === "reduce_payment"
+    ? calculateAmortizedPayment(balance, monthlyLoanRate(loan), remainingLoanPeriods(loan)).payment
+    : Number(referencePayment || loan.scheduledPayment || baseEstimate.payment);
+  const schedule = [];
+  let dueDate = nextLoanDueDate(loan);
+  let lastDueDate = dueDate;
+  const maximumPeriods = forecastMode === "reduce_payment" ? remainingLoanPeriods(loan) : 600;
+  for (let index = 0; index < maximumPeriods && balance > 0.005; index += 1) {
+    const interest = roundMoney(balance * monthlyLoanRate(loan));
+    const paid = forecastMode === "reduce_payment" && index === maximumPeriods - 1
+      ? balance + interest
+      : Math.min(payment, balance + interest);
+    const principal = Math.min(balance, Math.max(0, paid - interest));
+    if (!(principal > 0)) break;
+    balance = roundMoney(Math.max(0, balance - principal));
+    schedule.push({ balance, dueDate, interest, paid, principal });
+    lastDueDate = dueDate;
+    dueDate = addMonthsToDate(dueDate, 1);
+  }
+  const isPaidOff = balance <= 0.005;
+  const summary = isPaidOff
+    ? `Projected ${schedule.length} payment(s) · estimated payoff ${lastDueDate}`
+    : "The selected payment does not fully amortize this balance under the stored rate.";
+  const rows = schedule.slice(0, 12).map((row) => `<div class="loan-schedule-row"><span>${escapeHtml(row.dueDate)}<br><small>Principal ${formatMoney(row.principal)} · Interest ${formatMoney(row.interest)}</small></span><strong>${formatMoney(row.paid)} ${escapeHtml(loan.currency)}</strong><small>Balance ${formatMoney(row.balance)}</small></div>`);
+  const truncation = schedule.length > 12 ? `<p class="helper-text">Showing the first 12 of ${schedule.length} projected payments.</p>` : "";
+  element.innerHTML = `<p class="helper-text"><strong>${escapeHtml(summary)}</strong></p>${rows.join("")}${truncation}`;
+}
+
 function cashAccountsForGroup(group) {
   return group === "investment_cash"
     ? state.investmentSettings.investmentCashAccounts
@@ -1512,6 +2098,7 @@ function renderSettingsInputs() {
   renderInvestmentAssetRows(state.investmentSettings.assets);
   document.getElementById("investmentCashAccountsInput").value = state.investmentSettings.investmentCashAccounts.join("\n");
   document.getElementById("assetHoldingAccountsInput").value = state.investmentSettings.assetHoldingAccounts.join("\n");
+  renderLoanRows(state.loanSettings.loans);
 }
 
 function renderInvestmentAssetRows(assets) {
@@ -1551,6 +2138,61 @@ function appendInvestmentAssetRow(asset = { code: "", name: "", type: "" }) {
   renderInvestmentAssetRows(assets);
 }
 
+function renderLoanRows(loans) {
+  const container = document.getElementById("loanRows");
+  const rows = loans.length > 0 ? loans : [emptyLoan()];
+  container.innerHTML = rows.map((loan) => `
+    <div class="loan-row" data-loan-id="${escapeHtml(loan.id)}">
+      <label>Name<input data-loan-field="name" type="text" value="${escapeHtml(loan.name)}" placeholder="Personal Loan" /></label>
+      <label>Lender<input data-loan-field="lender" type="text" value="${escapeHtml(loan.lender)}" placeholder="Bank / lender" /></label>
+      <label>Loan Type<select data-loan-field="loanType"><option value="personal">Personal Loan</option></select></label>
+      <label>Currency<input data-loan-field="currency" type="text" maxlength="8" value="${escapeHtml(loan.currency)}" /></label>
+      <label>Interest Method<select data-loan-field="interestMethod"><option value="reducing_balance">Reducing Balance</option></select></label>
+      <label>Rate<input data-loan-field="rateValue" type="number" min="0" step="0.0001" value="${escapeHtml(loan.rateValue)}" /></label>
+      <label>Rate Unit<select data-loan-field="rateUnit"><option value="annual" ${loan.rateUnit === "annual" ? "selected" : ""}>Annual</option><option value="monthly" ${loan.rateUnit === "monthly" ? "selected" : ""}>Monthly</option></select></label>
+      <label>Term (months)<input data-loan-field="termMonths" type="number" min="1" step="1" value="${escapeHtml(loan.termMonths)}" /></label>
+      <label>Start Date<input data-loan-field="startDate" type="date" value="${escapeHtml(loan.startDate)}" /></label>
+      <label>First Due Date<input data-loan-field="firstDueDate" type="date" value="${escapeHtml(loan.firstDueDate)}" /></label>
+      <label>Scheduled Payment<input data-loan-field="scheduledPayment" type="number" min="0" step="0.01" value="${loan.scheduledPayment > 0 ? escapeHtml(loan.scheduledPayment) : ""}" placeholder="Optional" /></label>
+      <label class="checkbox-label"><input data-loan-field="active" type="checkbox" ${loan.active ? "checked" : ""} /> Active</label>
+      <button class="danger-action compact-action" data-remove-loan type="button">Remove Loan</button>
+    </div>
+  `).join("");
+
+  container.querySelectorAll("[data-remove-loan]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const row = button.closest(".loan-row");
+      const loanId = text(row.dataset.loanId);
+      const hasHistory = allLocalTransactions().some((entry) => entry.table === SHEETS.loan && entry.data.loan_id === loanId);
+      if (hasHistory && !window.confirm("This loan has transactions. Removing it will make those records invalid; marking it inactive is safer. Remove it anyway?")) return;
+      row.remove();
+      if (container.querySelectorAll(".loan-row").length === 0) appendLoanRow();
+    });
+  });
+}
+
+function appendLoanRow(loan = emptyLoan()) {
+  renderLoanRows([...loansFromRows(), loan]);
+}
+
+function emptyLoan() {
+  return {
+    id: crypto.randomUUID(),
+    name: "",
+    lender: "",
+    loanType: "personal",
+    currency: "THB",
+    interestMethod: "reducing_balance",
+    rateValue: "",
+    rateUnit: "annual",
+    termMonths: "",
+    startDate: today,
+    firstDueDate: today,
+    scheduledPayment: "",
+    active: true,
+  };
+}
+
 function dataForGoogleSheet(payload) {
   if (payload.table === SHEETS.movement) {
     return {
@@ -1586,11 +2228,12 @@ function readTransactions(key) {
 function syncSettingsFromSheet() {
   if (!state.endpoint) return;
 
-  getRemoteSettings([SETTING_KEYS.cash, SETTING_KEYS.investment])
+  getRemoteSettings([SETTING_KEYS.cash, SETTING_KEYS.investment, SETTING_KEYS.loan])
     .then((remoteSettings) => {
       let changed = false;
       const remoteCashSettings = remoteSettings[SETTING_KEYS.cash];
       const remoteInvestmentSettings = remoteSettings[SETTING_KEYS.investment];
+      const remoteLoanSettings = remoteSettings[SETTING_KEYS.loan];
 
       if (hasAnyListValue(remoteCashSettings)) {
         state.cashSettings = normalizeCashSettings(remoteCashSettings);
@@ -1604,12 +2247,21 @@ function syncSettingsFromSheet() {
         changed = true;
       }
 
+      if (hasAnyListValue(remoteLoanSettings)) {
+        state.loanSettings = normalizeLoanSettings(remoteLoanSettings);
+        localStorage.setItem(STORAGE_KEYS.loanSettings, JSON.stringify(state.loanSettings));
+        changed = true;
+      }
+
       if (changed) {
         renderCashDropdowns();
         renderInvestmentDropdowns();
         renderMovementDropdowns();
         renderOpeningHoldingDropdowns();
         renderTransferDropdowns();
+        renderLoanDropdowns();
+        renderInitialLoanFields();
+        renderLoanPaymentEstimate();
         investmentAmountManuallyEdited = false;
         renderInvestmentAmounts({ forceAmount: true });
         renderSettingsInputs();
@@ -1642,6 +2294,7 @@ function getRemoteTransactions(tables) {
         investment: response.transactions?.[SHEETS.investment] || [],
         movement: response.transactions?.[SHEETS.movement] || [],
         openingHolding: response.transactions?.[SHEETS.openingHolding] || [],
+        loan: response.transactions?.[SHEETS.loan] || [],
       });
     };
 
@@ -1798,6 +2451,40 @@ function normalizeInvestmentSettings(settings) {
   };
 }
 
+function readLoanSettings() {
+  try {
+    return normalizeLoanSettings(JSON.parse(localStorage.getItem(STORAGE_KEYS.loanSettings)) || {});
+  } catch {
+    return normalizeLoanSettings({});
+  }
+}
+
+function normalizeLoanSettings(settings) {
+  const loans = Array.isArray(settings.loans) ? settings.loans : DEFAULT_LOAN_SETTINGS.loans;
+  const seen = new Set();
+  return {
+    loans: loans.map((loan) => ({
+      id: text(loan.id) || crypto.randomUUID(),
+      name: text(loan.name),
+      lender: text(loan.lender),
+      loanType: "personal",
+      currency: text(loan.currency || "THB").toUpperCase(),
+      interestMethod: "reducing_balance",
+      rateValue: Math.max(0, toNumber(loan.rateValue ?? loan.rate_value)),
+      rateUnit: text(loan.rateUnit || loan.rate_unit) === "monthly" ? "monthly" : "annual",
+      termMonths: Math.trunc(toNumber(loan.termMonths ?? loan.term_months)),
+      startDate: text(loan.startDate || loan.start_date),
+      firstDueDate: text(loan.firstDueDate || loan.first_due_date),
+      scheduledPayment: Math.max(0, toNumber(loan.scheduledPayment ?? loan.scheduled_payment)),
+      active: loan.active !== false,
+    })).filter((loan) => {
+      if (!loan.id || !loan.name || !loan.lender || !loan.currency || !(loan.termMonths > 0) || !loan.startDate || !loan.firstDueDate || seen.has(loan.id)) return false;
+      seen.add(loan.id);
+      return true;
+    }),
+  };
+}
+
 function migrateLegacyInvestmentAssets(settings) {
   const names = Array.isArray(settings.assetNames) ? settings.assetNames.map(text).filter(Boolean) : [];
   const types = Array.isArray(settings.assetTypes) ? settings.assetTypes.map(text).filter(Boolean) : [];
@@ -1845,6 +2532,45 @@ function assetsFromRows() {
       type: text(row.querySelector('[data-asset-field="type"]').value),
     }))
     .filter((asset) => asset.code || asset.name || asset.type);
+}
+
+function loansFromRows() {
+  return Array.from(document.querySelectorAll("#loanRows .loan-row")).map((row) => ({
+    id: text(row.dataset.loanId) || crypto.randomUUID(),
+    name: text(row.querySelector('[data-loan-field="name"]').value),
+    lender: text(row.querySelector('[data-loan-field="lender"]').value),
+    loanType: text(row.querySelector('[data-loan-field="loanType"]').value),
+    currency: text(row.querySelector('[data-loan-field="currency"]').value).toUpperCase(),
+    interestMethod: text(row.querySelector('[data-loan-field="interestMethod"]').value),
+    rateValue: toNumber(row.querySelector('[data-loan-field="rateValue"]').value),
+    rateUnit: text(row.querySelector('[data-loan-field="rateUnit"]').value),
+    termMonths: Math.trunc(toNumber(row.querySelector('[data-loan-field="termMonths"]').value)),
+    startDate: text(row.querySelector('[data-loan-field="startDate"]').value),
+    firstDueDate: text(row.querySelector('[data-loan-field="firstDueDate"]').value),
+    scheduledPayment: toNumber(row.querySelector('[data-loan-field="scheduledPayment"]').value),
+    active: row.querySelector('[data-loan-field="active"]').checked,
+  })).filter((loan) => loan.name || loan.lender || loan.rateValue || loan.termMonths);
+}
+
+function validateLoanCatalogRows(loans) {
+  const errors = [];
+  loans.forEach((loan, index) => {
+    const label = `Loan row ${index + 1}`;
+    if (!loan.name) errors.push(`${label}: name is required`);
+    if (!loan.lender) errors.push(`${label}: lender is required`);
+    if (!loan.currency) errors.push(`${label}: currency is required`);
+    if (loan.loanType !== "personal") errors.push(`${label}: only personal loans are supported`);
+    if (loan.interestMethod !== "reducing_balance") errors.push(`${label}: only reducing balance is supported`);
+    if (!(loan.rateValue >= 0)) errors.push(`${label}: rate cannot be negative`);
+    if (!Number.isInteger(loan.termMonths) || loan.termMonths <= 0) errors.push(`${label}: term must be a positive whole number`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(loan.startDate)) errors.push(`${label}: start date is required`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(loan.firstDueDate)) errors.push(`${label}: first due date is required`);
+    if (!(loan.scheduledPayment >= 0)) errors.push(`${label}: scheduled payment cannot be negative`);
+    if (!["annual", "monthly"].includes(loan.rateUnit)) errors.push(`${label}: rate unit is invalid`);
+  });
+  const currencies = new Set(loans.map((loan) => loan.currency).filter(Boolean));
+  if (currencies.size > 1) errors.push("Loan MVP requires one shared currency because Dashboard has no FX conversion");
+  return errors;
 }
 
 function calculateInvestmentFormulaAmount(units, price, fee) {
@@ -1934,16 +2660,127 @@ function findInvestmentAsset(code) {
   return state.investmentSettings.assets.find((asset) => asset.code === normalizedCode);
 }
 
+function findLoan(id) {
+  const normalizedId = text(id);
+  return state.loanSettings.loans.find((loan) => loan.id === normalizedId);
+}
+
+function normalizeLoanEventType(value) {
+  const eventType = text(value);
+  return eventType === "extra_principal" ? "extra_payment" : eventType;
+}
+
+function normalizeLoanPaymentType(value) {
+  const eventType = normalizeLoanEventType(value);
+  return ["regular_payment", "extra_payment", "settlement"].includes(eventType) ? eventType : "regular_payment";
+}
+
+function loanPaymentTypeForForm(value) {
+  return normalizeLoanPaymentType(value);
+}
+
+function loanPaymentTypeLabel(value) {
+  const labels = {
+    regular_payment: "Loan payment",
+    extra_payment: "Extra principal",
+    settlement: "Loan settlement",
+  };
+  return labels[normalizeLoanPaymentType(value)];
+}
+
+function loanEventLabel(value) {
+  const eventType = normalizeLoanEventType(value);
+  if (eventType === "disbursement") return "Loan disbursement";
+  if (eventType === "opening_balance") return "Opening loan";
+  return loanPaymentTypeLabel(eventType);
+}
+
+function monthlyLoanRate(loan) {
+  if (!loan) return 0;
+  const rate = Math.max(0, Number(loan.rateValue || 0)) / 100;
+  return loan.rateUnit === "monthly" ? rate : rate / 12;
+}
+
+function remainingLoanPeriods(loan, excludeId = "") {
+  if (!loan) return 1;
+  const paymentCount = allLocalTransactions().filter((entry) => entry.id !== excludeId
+    && entry.table === SHEETS.loan
+    && entry.data.loan_id === loan.id
+    && normalizeLoanEventType(entry.data.event_type) === "regular_payment").length;
+  return Math.max(1, Number(loan.termMonths || 1) - paymentCount);
+}
+
+function calculateAmortizedPayment(principal, monthlyRate, periods) {
+  const balance = Math.max(0, Number(principal || 0));
+  const count = Math.max(1, Math.trunc(Number(periods || 1)));
+  if (!(balance > 0)) return { payment: 0, interest: 0, principal: 0 };
+  const interest = balance * monthlyRate;
+  const payment = monthlyRate === 0
+    ? balance / count
+    : balance * monthlyRate * ((1 + monthlyRate) ** count) / (((1 + monthlyRate) ** count) - 1);
+  return {
+    payment: roundMoney(Math.min(payment, balance + interest)),
+    interest: roundMoney(interest),
+    principal: roundMoney(Math.max(0, Math.min(balance, payment - interest))),
+  };
+}
+
+function calculateLoanPaymentEstimate(loan, balance, excludeId = "") {
+  if (!loan || !(balance > 0)) return { payment: 0, interest: 0, principal: 0, remaining: Math.max(0, Number(balance || 0)) };
+  const calculated = calculateAmortizedPayment(balance, monthlyLoanRate(loan), remainingLoanPeriods(loan, excludeId));
+  const scheduled = Number(loan.scheduledPayment || 0);
+  const payment = scheduled > 0 ? Math.min(scheduled, balance + calculated.interest) : calculated.payment;
+  const principal = Math.max(0, Math.min(balance, payment - calculated.interest));
+  return {
+    payment: roundMoney(payment),
+    interest: calculated.interest,
+    principal: roundMoney(principal),
+    remaining: roundMoney(Math.max(0, balance - principal)),
+  };
+}
+
+function loanRateLabel(loan) {
+  return `${formatRate(loan.rateValue)}% ${loan.rateUnit === "monthly" ? "monthly" : "annual"}`;
+}
+
+function formatRate(value) {
+  return new Intl.NumberFormat("en-US", { maximumFractionDigits: 4 }).format(Number(value || 0));
+}
+
+function nextLoanDueDate(loan) {
+  if (!loan?.firstDueDate) return today;
+  const paymentCount = allLocalTransactions().filter((entry) => entry.table === SHEETS.loan
+    && entry.data.loan_id === loan.id
+    && normalizeLoanEventType(entry.data.event_type) === "regular_payment").length;
+  return addMonthsToDate(loan.firstDueDate, paymentCount);
+}
+
+function addMonthsToDate(value, months) {
+  const parts = text(value).split("-").map(Number);
+  if (parts.length !== 3 || parts.some((part) => !Number.isFinite(part))) return today;
+  const date = new Date(Date.UTC(parts[0], parts[1] - 1 + months, 1));
+  const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+  const day = Math.min(parts[2], lastDay);
+  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+function roundMoney(value) {
+  return Math.round((Number(value || 0) + Number.EPSILON) * 100) / 100;
+}
+
 function accountGroupLabel(group) {
   return group === "investment_cash" ? "Investment Cash" : "Cash";
 }
 
 function transactionFromSheetRow(table, data) {
   const isCash = table === SHEETS.cash;
+  const isLoan = table === SHEETS.loan;
   const isMovement = table === SHEETS.movement;
   const isOpeningHolding = table === SHEETS.openingHolding;
   const id = isCash
     ? `sheet:${table}:${data.transaction_id || data.created_at || crypto.randomUUID()}`
+    : isLoan
+      ? `sheet:${table}:${data.loan_transaction_id || data.created_at || crypto.randomUUID()}`
     : isMovement
       ? `sheet:${table}:${data.movement_id || data.created_at || crypto.randomUUID()}`
       : isOpeningHolding
@@ -1952,6 +2789,8 @@ function transactionFromSheetRow(table, data) {
   const createdAt = text(data.created_at) || new Date().toISOString();
   const amount = isCash || isMovement
     ? toNumber(data.amount)
+    : isLoan
+      ? toNumber(data.total_amount)
     : isOpeningHolding
       ? toNumber(data.cost_basis)
       : toNumber(data.total_amount);
@@ -1959,6 +2798,8 @@ function transactionFromSheetRow(table, data) {
   const movementType = text(data.movement_type) === "transfer" ? "transfer" : "opening_balance";
   const label = isCash
     ? text(data.category)
+    : isLoan
+      ? `${loanEventLabel(data.event_type)}: ${text(data.loan_name)}`
     : isMovement
       ? movementSummaryLabel(data)
       : text(data.ticker || data.asset_name);
@@ -1972,7 +2813,7 @@ function transactionFromSheetRow(table, data) {
     status: "uploaded",
     data: normalizeSheetData(table, data),
     summary: {
-      kind: isCash ? text(data.type) : isMovement ? movementType : isOpeningHolding ? "opening_investment" : "investment",
+      kind: isCash ? text(data.type) : isLoan ? normalizeLoanEventType(data.event_type) : isMovement ? movementType : isOpeningHolding ? "opening_investment" : "investment",
       label,
       amount,
       currency,
@@ -2018,6 +2859,28 @@ function normalizeSheetData(table, data) {
       to_account_group: normalizeCashAccountGroup(data.to_account_group),
       to_account: text(data.to_account),
       amount: toNumber(data.amount),
+      currency: text(data.currency).toUpperCase(),
+      note: text(data.note),
+    };
+  }
+
+  if (table === SHEETS.loan) {
+    return {
+      loan_transaction_id: text(data.loan_transaction_id),
+      created_at: text(data.created_at),
+      date: text(data.date),
+      event_type: normalizeLoanEventType(data.event_type),
+      loan_id: text(data.loan_id),
+      loan_name: text(data.loan_name),
+      lender: text(data.lender),
+      cash_account: text(data.cash_account),
+      principal_amount: toNumber(data.principal_amount),
+      interest_amount: toNumber(data.interest_amount),
+      fee_amount: toNumber(data.fee_amount),
+      total_amount: toNumber(data.total_amount),
+      balance_after: toNumber(data.balance_after),
+      balance_source: text(data.balance_source) === "reported" ? "reported" : "derived",
+      allocation_mode: text(data.allocation_mode) === "exact" ? "exact" : "estimate",
       currency: text(data.currency).toUpperCase(),
       note: text(data.note),
     };
@@ -2080,6 +2943,7 @@ function transactionRemoteKey(entry) {
   if (entry.table === SHEETS.investment) return `${entry.table}:${entry.data.investment_id || entry.id}`;
   if (entry.table === SHEETS.movement) return `${entry.table}:${entry.data.movement_id || entry.id}`;
   if (entry.table === SHEETS.openingHolding) return `${entry.table}:${entry.data.holding_id || entry.id}`;
+  if (entry.table === SHEETS.loan) return `${entry.table}:${entry.data.loan_transaction_id || entry.id}`;
   return `${entry.table}:${entry.id}`;
 }
 

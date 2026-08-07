@@ -78,7 +78,7 @@ Read AGENTS.md first and only inspect relevant docs/code.
 
 ## Flow หลัก
 
-1. กรอก `Cash`, `Investment`, `Transfer`, opening balance, หรือ opening investment holding ใน `Initial Data`
+1. กรอก `Cash`, `Investment`, `Transfer`, `Loan`, opening balance, หรือ opening investment holding ใน `Initial Data`
 2. กด Save เพื่อเก็บเป็น pending draft ใน browser
 3. ไปหน้า `Upload` เพื่อตรวจ validation
 4. กด `Confirm & Upload to Google Sheet`
@@ -95,12 +95,15 @@ Transaction ที่อยู่ใน pending สามารถกด `Edit` 
 
 หน้า `Transfer` ใช้บันทึกการย้ายเงินระหว่าง `Cash` และ `Investment Cash` ได้ทุกทิศทาง เช่น Dime THB -> KBank, Dime THB -> Binance TH หรือ Binance TH -> Dime THB โดย transfer เป็น internal movement ไม่ใช่ income/expense
 
+หน้า `Loan` ใช้ติดตามสินเชื่อส่วนบุคคลแบบมีกำหนดระยะเวลา (fixed-term personal loan) ตั้งแต่รับเงินกู้ บันทึกยอดหนี้เดิม ชำระงวดปกติ โป๊ะเงินต้น และปิดบัญชี โดย MVP คำนวณตารางประมาณการแบบลดต้นลดดอกเป็นรายเดือน อัตราดอกเบี้ยกรอกเป็นรายปีหรือรายเดือนได้ ยอดจริงจากแอพ/statement ของผู้ให้กู้มีสิทธิ์เหนือค่าประมาณของ FolioLedger เสมอ
+
 ## Local storage keys
 
 - `assetTrackerPendingTransactions`
 - `assetTrackerUploadedTransactions`
 - `assetTrackerCashSettings`
 - `assetTrackerInvestmentSettings`
+- `assetTrackerLoanSettings`
 - `assetTrackerEndpoint`
 - `assetTrackerWriteToken`
 
@@ -114,6 +117,7 @@ Apps Script จะสร้าง tab เหล่านี้ให้เมื
 - `investment_transactions`
 - `account_movements`
 - `investment_opening_holdings`
+- `loan_transactions`
 - `settings`
 
 ## วิธีตั้งค่า Google Sheet
@@ -148,9 +152,10 @@ Apps Script จะสร้าง tab เหล่านี้ให้เมื
 - Investment Assets Catalog
 - Investment Cash Accounts
 - Asset Holding Accounts
+- Loan Catalog
 - Google Sheet
 
-Cash dropdowns เก็บไว้ใน browser ด้วย key `assetTrackerCashSettings` และ investment dropdowns เก็บด้วย key `assetTrackerInvestmentSettings`
+Cash dropdowns เก็บไว้ใน browser ด้วย key `assetTrackerCashSettings`, investment dropdowns เก็บด้วย key `assetTrackerInvestmentSettings` และ Loan Catalog เก็บด้วย key `assetTrackerLoanSettings`
 
 Endpoint และ write token ถูกเก็บไว้ใน browser localStorage ของเครื่องที่ใช้งาน จึงถือเป็น local secret: อย่าใช้เครื่องสาธารณะ, อย่าแชร์ browser profile, และกด `Clear All Local Data` เมื่อต้องการล้าง endpoint/token ออกจาก browser
 
@@ -180,6 +185,29 @@ Setting keys ใน Google Sheet:
 
 - `cash_dropdown_options`
 - `investment_dropdown_options`
+- `loan_options`
+
+## Personal Loan MVP
+
+Loan Catalog เก็บข้อมูลสัญญาสินเชื่อส่วนบุคคลแบบ fixed-term เช่น ชื่อสินเชื่อ ผู้ให้กู้ สกุลเงิน อัตราดอกเบี้ย หน่วยอัตรา (`annual` หรือ `monthly`) จำนวนงวด วันที่เริ่ม/ครบกำหนดงวดแรก ค่างวดตามสัญญา (ถ้ามี) และสถานะ ส่วนบัญชี cash กับเงินต้นจะเก็บใน transaction ที่เกิดขึ้นจริง ระบบรองรับเฉพาะ fixed reducing-balance ที่คิดดอกเบี้ยเป็นรายเดือนใน MVP นี้
+
+Loan transaction event types:
+
+- `disbursement`: รับเงินต้นเข้าบัญชี cash ทำให้ cash และ loan liability เพิ่มเท่ากัน
+- `opening_balance`: ตั้งยอดหนี้ที่มีอยู่ก่อนเริ่มใช้ FolioLedger โดยไม่เพิ่ม cash
+- `regular_payment`: ชำระงวดปกติ แยกเงินต้น ดอกเบี้ย และค่าธรรมเนียม
+- `extra_payment`: โป๊ะเงินต้นเพิ่มเติม และคำนวณ forecast ใหม่ได้ทั้งแบบคงค่างวดเพื่อลดจำนวนงวด หรือคงจำนวนงวดเพื่อลดค่างวด
+- `settlement`: ปิดบัญชีด้วยยอดปิดจริงจากผู้ให้กู้
+
+Payment Estimate เป็นเพียง forecast จากยอดเงินต้นคงเหลือ อัตรารายเดือน และจำนวนงวดที่เหลือ โดยใช้สูตรค่างวดแบบ amortizing loan:
+
+`Payment = P × r × (1 + r)^n / ((1 + r)^n - 1)`
+
+โดย `P` คือเงินต้นคงเหลือ, `r` คืออัตราต่อเดือน (`annual / 12` เมื่อกรอกอัตรารายปี) และ `n` คือจำนวนงวดที่เหลือ; ถ้า `r = 0` ให้ใช้ `Payment = P / n`
+
+เมื่อผู้ใช้มีตัวเลขจากแอพหรือ statement ควรบันทึก actual payment พร้อม principal, interest, fee และ outstanding balance จริงใน allocation mode `exact` ถ้ามีเพียงยอดจ่ายรวม ระบบใช้ mode `estimate` เพื่อจัดสรร principal/interest โดยประมาณ และต้องแสดงสถานะว่าเป็นค่าประมาณจนกว่าจะ reconcile ด้วยยอดคงเหลือจริง ยอดคงเหลือที่ผู้ให้กู้รายงานจะเป็น checkpoint ที่ปรับ liability ได้ทั้งขึ้นและลง การปิดบัญชีต้องใช้ lender settlement quote, ยอดคงเหลือที่รายงานเป็นศูนย์ และบันทึกเลขอ้างอิง/รายละเอียด quote ใน Note เพราะอาจมีดอกเบี้ยค้างรายวัน ค่าธรรมเนียม หรือส่วนลดที่สูตรรายเดือนไม่ทราบ
+
+Loan Catalog ใน MVP ใช้ได้ครั้งละหนึ่งสกุลเงินร่วมกัน และควรเป็นสกุลเดียวกับ cash/investment ที่นำมารวมใน Dashboard เพราะ FolioLedger ยังไม่มี FX conversion; การบวกยอดต่างสกุลเงินเข้าด้วยกันจะทำให้ Net Asset ไม่มีความหมาย
 
 ## Investment fields
 
@@ -211,7 +239,9 @@ Metrics หลัก:
 - `Opening Platform Cash` = รวม opening balance ที่ `account_group = investment_cash`
 - `Opening Holdings at Cost` = รวม opening investment holdings จาก `cost_basis`
 - `Cash Inflow` = รวม `cash_transactions` ที่ `type = income`
-- `Cash Outflow` = รวม `cash_transactions` ที่ `type = expense`
+- `Base Cash Expense` = รวม `cash_transactions` ที่ `type = expense`
+- `Loan Payment Cash Outflow` = รวม `total_amount` ของ `regular_payment + extra_payment + settlement`
+- `Cash Outflow` = `Base Cash Expense + Loan Payment Cash Outflow`
 - `Buy from Cash` = buy cost ที่ `source_cash_group = cash`
 - `Buy from Platform Cash` = buy cost ที่ `source_cash_group = investment_cash`
 - `Total Buy` = `Buy from Cash + Buy from Platform Cash`
@@ -219,7 +249,11 @@ Metrics หลัก:
 - `Cash Balance` = `Opening Cash + Cash Inflow - Cash Outflow - Buy from Cash + Transfer In - Transfer Out`
 - `Platform Cash Balance` = `Opening Platform Cash - Buy from Platform Cash + Transfer In - Transfer Out`
 - `Investment Holdings at Cost` = `Opening Holdings at Cost + Total Buy`
-- `Net Asset Estimate` = `Cash Balance + Platform Cash Balance + Investment Holdings at Cost`
+- `Loan Principal Outstanding` = เงินต้นจาก `disbursement + opening_balance` ลบเงินต้นจริง/ประมาณการที่จัดสรรให้ `regular_payment + extra_payment + settlement` โดยผลลัพธ์ไม่ต่ำกว่า 0
+- `Loan Interest Expense` = ดอกเบี้ยที่จัดสรรจาก loan payments
+- `Loan Fee Expense` = ค่าธรรมเนียมจาก loan payments
+- `Total Recognized Expense` = `Base Cash Expense + Loan Interest Expense + Loan Fee Expense` โดยไม่รวมเงินต้นที่จ่ายคืน
+- `Net Asset Estimate` = `Cash Balance + Platform Cash Balance + Investment Holdings at Cost - Loan Principal Outstanding`
 
 Investment buy เป็น asset conversion/transfer: cash/platform cash ลดลง แต่ investment asset เพิ่มขึ้นด้วย cost basis เดียวกัน จึงไม่ควรทำให้ `Net Asset Estimate` ลดลงในรอบนี้. `Platform Cash` ไม่ใช่ asset cost basis; มันคือเงินสดหรือ buying power ที่ยังค้างอยู่ใน broker/exchange/fund app
 
@@ -234,7 +268,9 @@ Ledger-ready cash movement:
 
 Transfer ไม่เพิ่ม `Cash Inflow`, ไม่เพิ่ม `Cash Outflow`, ไม่เพิ่ม `Investment Holdings at Cost` และไม่ควรทำให้ `Net Asset Estimate` เปลี่ยนเอง เพราะเป็นการย้ายเงินภายใน asset buckets ของคุณ
 
-`Net Asset Estimate` ยังเป็น cost-basis estimate ไม่ใช่ market value เพราะ MVP นี้ยังไม่มี latest NAV/price source, debt, other assets, sell, dividend หรือ fee logic แบบเต็ม
+การรับเงินกู้ทำให้ cash และ liability เพิ่มเท่ากันจึงไม่เปลี่ยน Net Asset; การจ่ายเงินต้นทำให้ cash และ liability ลดเท่ากัน; ดอกเบี้ยและค่าธรรมเนียมเป็น expense และลด Net Asset ส่วน opening loan เพิ่มเฉพาะ liability จึงลด Net Asset
+
+`Net Asset Estimate` ยังเป็น cost-basis estimate ไม่ใช่ market value เพราะ MVP นี้ยังไม่มี latest NAV/price source, other assets, sell หรือ dividend logic แบบเต็ม บ้านและรถจึงยังไม่อยู่ใน Loan MVP: การบันทึกหนี้บ้าน/รถโดยไม่มีสินทรัพย์คู่กันจะทำให้ net asset ติดลบโดยไม่สะท้อนฐานะจริง
 
 ในหน้าแอพ Dashboard จะแสดง short description ใต้ metric cards และมี `Formula Reference` ท้ายหน้าเพื่อดูสูตรหลักโดยไม่ต้องกลับมาอ่าน README
 
@@ -265,6 +301,7 @@ Transfer ไม่เพิ่ม `Cash Inflow`, ไม่เพิ่ม `Cash 
 - ยอดเปิดบัญชีและ transfer อยู่ใน `account_movements`
 - asset/investment ที่ถืออยู่ก่อนเริ่ม track อยู่ใน `investment_opening_holdings`
 - settings backup อยู่ใน `settings`
+- รายการรับเงินกู้ ยอดหนี้เริ่มต้น ชำระ โป๊ะ และปิดบัญชีอยู่ใน `loan_transactions`
 
 แนวคิดสำคัญคือ transaction จะเป็น draft ก่อน เพื่อให้ตรวจและแก้ไขก่อนส่งเข้า Google Sheet ได้
 
@@ -277,6 +314,8 @@ Transfer ไม่เพิ่ม `Cash Inflow`, ไม่เพิ่ม `Cash 
 - เปลี่ยนเป็น full ledger / double-entry model เมื่อ movement ซับซ้อนขึ้น
 - เพิ่ม FX transfer แบบมี source amount/currency และ destination amount/currency
 - เพิ่ม transaction type สำหรับ fee แยกจาก buy amount เพื่อให้ dashboard/accounting logic ชัดขึ้น
+- เพิ่มสินทรัพย์อื่น เช่น บ้านและรถ ก่อนรองรับสินเชื่อที่มีสินทรัพย์ค้ำประกัน
+- เพิ่ม loan calculation แบบ flat-rate, daily accrual, variable-rate และ revolving credit
 
 ### Investment Features
 
