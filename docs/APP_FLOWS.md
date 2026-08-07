@@ -1,5 +1,29 @@
 # App Flows
 
+## Navigation and Responsive Shell
+
+- Desktop navigation uses a full-height app sidebar with restrained outline icons and groups the existing destinations as Overview, Record, Liabilities, Activity, and Manage. The original `data-tab` / `data-panel` names remain the routing contract.
+- On narrow screens, the same destinations use a horizontally scrollable navigation strip with non-overlapping labels.
+- Dashboard `New transaction` opens Cash entry, `Review drafts` opens Upload, and `View history` opens History.
+- Pending draft totals are part of Dashboard instead of appearing above every form.
+- Dashboard calculations are unchanged. Net Asset Estimate is the primary visual metric; Total Assets is Cash + Platform Cash + Holdings at Cost and Total Liabilities combines cards and loans.
+- Asset composition shows Cash, Platform Cash, and Holdings at Cost only when all three balances are non-negative. If any component is negative, the percentage bar is suppressed instead of displaying misleading proportions.
+- Recent activity combines pending and uploaded local transactions, sorts by transaction date and local timestamps, and displays the latest five records.
+- Starting positions and the formula reference are collapsed disclosures by default so the operational summary remains compact.
+- Dashboard trust context states that calculations use the browser cache, shows latest ledger activity, distinguishes the last locally marked upload from a successful Sheet-history refresh, and never claims a live Sheet read.
+- The setup guide derives three essential steps from existing state: cash accounts available, a starting position recorded, and a non-opening transaction recorded. Google Sheet remains optional.
+- Dashboard drilldowns use buttons and delegated navigation to focus asset/liability details or open the existing Cash, Investment, Upload, History, Settings, and Initial Data panels.
+- Empty operational sections explain why they are empty and offer a contextual next action.
+- Safe account defaults are derived from recent local transactions only. They may preselect a valid cash/source/holding account, but never silently choose transfer destinations, cards, loans, tickers, amounts, or payment types.
+- A single recorded currency is shown beside Net Asset. Mixed currencies show a warning and suppress asset composition because the app has no FX conversion.
+
+## Local trust states
+
+- `Local draft`: saved in this browser, editable, and already included in Dashboard totals.
+- `Upload requested`: the browser sent the no-cors request and moved the record to local uploaded history, but Sheet acceptance could not be verified.
+- `Loaded from Sheet`: the record came from a successful Google Sheet history read.
+- Removing uploaded history affects this browser only and does not delete a Google Sheet row.
+
 ## Cash
 
 1. User fills Cash form.

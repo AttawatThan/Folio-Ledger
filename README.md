@@ -7,7 +7,7 @@ FolioLedger เป็น personal ledger แบบ HTML/CSS/JS ธรรมด�
 ## สิ่งที่มีใน MVP ปัจจุบัน
 
 - `index.html` หน้าแอพหลัก
-- `styles.css` หน้าตา responsive แบบเรียบง่าย
+- `styles.css` visual system แบบ modern pastel finance พร้อม desktop-first navigation และ responsive fallback
 - `app.js` จัดการ dashboard, pending drafts, validation, edit ก่อน upload, local history, settings sync และ Google Sheet upload
 - `apps-script/Code.gs` endpoint สำหรับ append transactions, backup settings และ read settings ผ่าน JSONP
 - `AGENTS.md` และ `docs/` เป็นเอกสารนำทางสำหรับ AI agents / contributors เพื่อลดการอ่าน code ทั้งโปรเจกต์ซ้ำ
@@ -78,16 +78,18 @@ Read AGENTS.md first and only inspect relevant docs/code.
 
 ## Flow หลัก
 
+Navigation ใช้ full-height desktop app sidebar พร้อม outline icons และจัดกลุ่มตามงานเป็น `Overview`, `Record`, `Liabilities`, `Activity` และ `Manage` ส่วนจอแคบใช้แถบ navigation แนวนอนที่เลื่อนได้โดย label ไม่ซ้อนกัน หน้า Dashboard มี quick actions สำหรับ `New transaction`, `Review drafts` และ `View history`; แต่ละ action เปิดหน้า Cash, Upload และ History ตามลำดับโดยไม่เปลี่ยน transaction logic
+
 1. กรอก `Cash`, `Investment`, `Transfer`, `Loan`, credit card payment, opening balance, opening card debt, opening loan หรือ opening investment holding
 2. กด Save เพื่อเก็บเป็น pending draft ใน browser
 3. ไปหน้า `Upload` เพื่อตรวจ validation
 4. กด `Confirm & Upload to Google Sheet`
-5. รายการที่ upload สำเร็จจะย้ายไป `History`
+5. เมื่อ browser ส่ง upload request ได้ รายการจะย้ายไป `History` พร้อมสถานะ `Upload requested`; ต้องกดโหลดจาก Google Sheet จึงจะยืนยัน remote history ได้
 
-Transaction ที่อยู่ใน pending สามารถกด `Edit` ได้ แต่รายการที่ upload แล้วจะแก้ไม่ได้ใน MVP นี้
-ทั้ง pending และ uploaded local history สามารถกด `Delete` เพื่อลบจาก browser ได้ แต่การลบ uploaded local history จะไม่ลบแถวที่เคยส่งเข้า Google Sheet แล้ว
+Transaction ที่อยู่ใน pending สามารถกด `Edit` ได้ แต่รายการที่อยู่ใน uploaded history จะแก้ไม่ได้ใน MVP นี้
+ทั้ง pending และ uploaded local history สามารถลบออกจาก browser ได้ แต่การลบ uploaded local history จะไม่ลบแถวที่เคยส่งเข้า Google Sheet แล้ว
 
-หน้า `Dashboard` สรุปจากข้อมูล local ทั้ง `pending + uploaded` โดยแยก balance ออกจาก flow, แสดง cash/platform cash balance, credit card outstanding, loan outstanding, investment cost basis และ net asset estimate
+หน้า `Dashboard` สรุปจากข้อมูล local ทั้ง `pending + uploaded` โดยให้ Net Asset Estimate, Total Assets และ Total Liabilities เป็นภาพรวมหลัก พร้อม setup checklist, data scope, latest ledger record, Sheet refresh status, currency scope, asset composition, pending draft strip, recent activity 5 รายการล่าสุด และ drilldowns ไปยังรายละเอียดที่เกี่ยวข้อง ทั้งหมดนี้ยังใช้ cost basis และไม่มี FX conversion; ถ้ามี asset balance ติดลบหรือหลายสกุลเงิน ระบบจะไม่แสดงเปอร์เซ็นต์ composition เพื่อไม่ให้สื่อความหมายผิด
 
 หน้า `History` มีปุ่ม `Load Uploaded From Google Sheet` สำหรับดึง transaction ที่ upload แล้วกลับมาเก็บเป็น uploaded local history แบบ manual แต่ Dashboard ยังไม่ได้อ่าน Google Sheet โดยตรงใน MVP นี้
 
@@ -178,12 +180,12 @@ Cash/investment dropdown configuration อยู่ในหน้า `Settings`
 
 ## Upload feedback
 
-หน้า `Upload` จะแสดง status หลัง upload:
+หน้า `Upload` ใช้ภาษาที่สะท้อนข้อจำกัดของ browser หลังส่ง request:
 
-- `Upload completed` เมื่อ valid pending transactions ทั้งหมดถูกส่งและย้ายเข้า local uploaded history
-- `Upload partially completed` เมื่อบางรายการส่งไม่สำเร็จและยังค้างอยู่ใน pending
+- `Upload request sent` เมื่อ request ถูกส่งและรายการย้ายเข้า uploaded history ใน browser แต่ยังยืนยัน Google Sheet ไม่ได้
+- ถ้าบางรายการส่ง request ไม่สำเร็จ ระบบจะแสดงจำนวนที่ยังเป็น local draft
 
-Upload write path ยังใช้ `no-cors` สำหรับ Apps Script POST ดังนั้น browser จะอ่าน response body ของ append ไม่ได้ แต่แอพจะแสดงผลเมื่อ request ส่งผ่านและ update local state สำเร็จ
+Upload write path ยังใช้ `no-cors` สำหรับ Apps Script POST ดังนั้น browser จะอ่าน response body ของ append ไม่ได้ สถานะใน UI จึงแยกเป็น `Local draft`, `Upload requested` และ `Loaded from Sheet` โดยสถานะสุดท้ายเกิดจากการอ่าน row กลับมาจาก Google Sheet เท่านั้น
 
 Architecture นี้เหมาะกับ personal MVP เท่านั้น ไม่ใช่ multi-user production security model เพราะ JSONP read path และ `no-cors` write path ใช้ bearer token ที่อยู่ใน browser ถ้าจะเปิดให้คนอื่นใช้จริงควรย้ายไป backend/proxy หรือ auth flow ที่เหมาะสมกว่า
 
@@ -296,7 +298,7 @@ Transfer และ credit card payment ไม่เพิ่ม Expense กา�
 - การจ่ายบัตรยังลดหนี้รวมของบัตรและไม่ได้ allocate ไปยัง installment purchase ใดโดยอัตโนมัติ
 - Flat Rate ในแอพไม่ใช่ APR/effective rate หรือ reducing-balance interest และ MVP ยังไม่รองรับ refund, statement closing/due dates หรือ cross-currency card payment
 
-ในหน้าแอพ Dashboard จะแสดง short description ใต้ metric cards และมี `Formula Reference` ท้ายหน้าเพื่อดูสูตรหลักโดยไม่ต้องกลับมาอ่าน README
+ในหน้าแอพ Dashboard จะแสดง Net Asset Estimate เป็นข้อมูลหลักคู่กับ asset composition ที่ใช้เฉพาะยอด asset ซึ่งไม่ติดลบและอยู่ในสกุลเดียวกัน มี compact setup guide, data freshness/scope, pending draft strip, actionable empty states และ recent activity 5 รายการล่าสุดที่กดไปแก้ draft หรือดู history ได้ ตามด้วย balance/liability cards, cash flow, investment activity และ account breakdowns ส่วน opening positions และสูตรหลักอยู่ใน disclosure ท้ายหน้า โดย calculation เดิมยังคงอยู่และ Total Assets ใช้ `Cash + Platform Cash + Holdings at Cost`
 
 ## Transfer fields
 

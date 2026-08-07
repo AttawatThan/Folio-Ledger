@@ -14,6 +14,7 @@ It is a static HTML/CSS/JavaScript personal finance and investment ledger. It ca
 - Apps Script appends rows to Google Sheet tabs.
 - Local uploaded history is a browser cache, not the source of truth for all devices.
 - Dashboard reads local `pending + uploaded` only.
+- Dashboard surfaces this local-cache scope explicitly. A successful `getTransactions` read stores only a last-Sheet-refresh timestamp; no-cors writes never update that timestamp or claim confirmation.
 
 ## Apps Script Interface
 
@@ -26,6 +27,8 @@ It is a static HTML/CSS/JavaScript personal finance and investment ledger. It ca
 - `GET action=getTransactions`: JSONP read of uploaded transaction rows
 
 The write path uses `fetch(..., mode: "no-cors")`, so the browser cannot inspect append response bodies. This is a known MVP limitation.
+
+The UI therefore treats upload provenance as presentation state without changing the Sheet schema: pending rows are `Local draft`, locally marked no-cors sends are `Upload requested`, and rows read through `getTransactions` are `Loaded from Sheet`.
 
 ## Security Model
 

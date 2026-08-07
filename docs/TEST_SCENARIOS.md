@@ -265,6 +265,20 @@ For UI changes:
 - Confirm no horizontal overflow.
 - Open affected tab and confirm expected controls exist.
 
+## Trust And Guidance UX
+
+- With no entries, setup guidance shows cash accounts available but starting position and first transaction incomplete.
+- Adding an opening balance completes only the starting-position step; a normal transaction completes the activity step.
+- New and edited entries state that they are local drafts and not uploaded yet.
+- A no-cors upload uses `Upload requested` and never claims completion or Sheet confirmation.
+- Loading history from Google Sheet updates the last Sheet refresh timestamp and labels remote rows `Loaded from Sheet`.
+- Dashboard scope counts local drafts and uploaded-history records separately.
+- Single-currency data shows that currency beside Net Asset.
+- Mixed-currency data displays every recorded currency, warns that raw amounts are combined without FX, and suppresses asset composition.
+- Negative asset balances also suppress asset composition.
+- Dashboard drilldowns and empty-state actions work with keyboard focus and open the expected existing panel or detail section.
+- Recent local account usage may supply a valid source-account default; transfer destinations, cards, loans, tickers, amounts, and payment types remain explicit choices.
+
 ## Security/Public Repo Check
 
 - Search for real endpoint URLs.

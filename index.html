@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="th">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -9,191 +9,213 @@
   </head>
   <body>
     <header class="app-header">
-      <div>
-        <p class="eyebrow">Track cashflow, holdings, and net worth in one personal ledger.</p>
-        <h1>FolioLedger</h1>
+      <div class="brand-lockup">
+        <span class="brand-mark" aria-hidden="true">FL</span>
+        <div>
+          <h1>FolioLedger</h1>
+          <p class="eyebrow">Personal finance, without the noise.</p>
+        </div>
       </div>
     </header>
 
     <main class="layout">
-      <section class="summary-panel" aria-label="Transaction summary">
-        <div class="summary-item">
-          <span>Pending</span>
-          <strong id="pendingCount">0</strong>
-        </div>
-        <div class="summary-item">
-          <span>Income Drafts</span>
-          <strong id="incomeTotal">0.00</strong>
-        </div>
-        <div class="summary-item">
-          <span>Expense Drafts</span>
-          <strong id="expenseTotal">0.00</strong>
-        </div>
-        <div class="summary-item">
-          <span>Investment Drafts</span>
-          <strong id="investedTotal">0.00</strong>
-        </div>
-      </section>
-
       <section class="workspace">
         <nav class="tabs" aria-label="App sections">
-          <button class="tab-button active" data-tab="dashboard" type="button">Dashboard</button>
-          <button class="tab-button" data-tab="cash" type="button">Cash</button>
-          <button class="tab-button" data-tab="investment" type="button">Investment</button>
-          <button class="tab-button" data-tab="transfer" type="button">Transfer</button>
-          <button class="tab-button" data-tab="credit-card" type="button">Credit Card</button>
-          <button class="tab-button" data-tab="loan" type="button">Loan</button>
-          <button class="tab-button" data-tab="upload" type="button">Upload</button>
-          <button class="tab-button" data-tab="history" type="button">History</button>
-          <button class="tab-button" data-tab="settings" type="button">Settings</button>
-          <button class="tab-button" data-tab="initial" type="button">Initial Data</button>
+          <span class="nav-section-label">Overview</span>
+          <button class="tab-button active" data-tab="dashboard" type="button" aria-current="page"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"></rect><rect x="14" y="3" width="7" height="7" rx="2"></rect><rect x="3" y="14" width="7" height="7" rx="2"></rect><rect x="14" y="14" width="7" height="7" rx="2"></rect></svg><span>Dashboard</span></button>
+
+          <span class="nav-section-label">Record</span>
+          <button class="tab-button" data-tab="cash" type="button"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M4 7.5h14.5A1.5 1.5 0 0 1 20 9v9.5A1.5 1.5 0 0 1 18.5 20h-15A1.5 1.5 0 0 1 2 18.5v-13A1.5 1.5 0 0 1 3.5 4H17"></path><path d="M15 12h5v4h-5a2 2 0 0 1 0-4Z"></path></svg><span>Cash</span></button>
+          <button class="tab-button" data-tab="investment" type="button"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M4 19V5"></path><path d="M4 19h16"></path><path d="m7 15 4-4 3 2 5-6"></path><path d="M16 7h3v3"></path></svg><span>Investment</span></button>
+          <button class="tab-button" data-tab="transfer" type="button"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M4 8h15"></path><path d="m16 5 3 3-3 3"></path><path d="M20 16H5"></path><path d="m8 13-3 3 3 3"></path></svg><span>Transfer</span></button>
+
+          <span class="nav-section-label">Liabilities</span>
+          <button class="tab-button" data-tab="credit-card" type="button"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><rect x="2.5" y="5" width="19" height="14" rx="2.5"></rect><path d="M2.5 10h19"></path><path d="M6 15h4"></path></svg><span>Credit Card</span></button>
+          <button class="tab-button" data-tab="loan" type="button"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="m3 9 9-5 9 5"></path><path d="M5 10v8"></path><path d="M9.5 10v8"></path><path d="M14.5 10v8"></path><path d="M19 10v8"></path><path d="M3 20h18"></path></svg><span>Loan</span></button>
+
+          <span class="nav-section-label">Activity</span>
+          <button class="tab-button" data-tab="upload" type="button"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 16V4"></path><path d="m7.5 8.5 4.5-4.5 4.5 4.5"></path><path d="M4 14v5a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-5"></path></svg><span>Upload</span></button>
+          <button class="tab-button" data-tab="history" type="button"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M4.5 7.5A8.5 8.5 0 1 1 3.7 16"></path><path d="M3 5v4h4"></path><path d="M12 7v5l3 2"></path></svg><span>History</span></button>
+
+          <span class="nav-section-label">Manage</span>
+          <button class="tab-button" data-tab="settings" type="button"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M4 7h10"></path><path d="M18 7h2"></path><circle cx="16" cy="7" r="2"></circle><path d="M4 17h2"></path><path d="M10 17h10"></path><circle cx="8" cy="17" r="2"></circle><path d="M4 12h6"></path><path d="M14 12h6"></path><circle cx="12" cy="12" r="2"></circle></svg><span>Settings</span></button>
+          <button class="tab-button" data-tab="initial" type="button"><svg class="nav-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"></ellipse><path d="M4 5v6c0 1.7 3.6 3 8 3s8-1.3 8-3V5"></path><path d="M4 11v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"></path></svg><span>Initial Data</span></button>
+
+          <div class="header-meta" aria-label="Workspace status">
+            <span class="status-dot" aria-hidden="true"></span>
+            <span>Stored in this browser</span>
+          </div>
         </nav>
 
         <section class="entry-form active" data-panel="dashboard">
-          <div class="form-heading">
-            <h2>Dashboard</h2>
-            <p>Local summary from pending and uploaded transactions</p>
+          <div class="page-heading-row">
+            <div class="form-heading">
+              <p class="section-kicker">Overview</p>
+              <h2>Financial overview</h2>
+              <p>Your balances, activity, and liabilities from records stored in this browser.</p>
+            </div>
+            <div class="page-actions">
+              <button class="primary-action" id="dashboardAddButton" type="button"><svg class="action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"></path></svg><span>New transaction</span></button>
+            </div>
           </div>
 
-          <div class="dashboard-groups">
-            <section class="dashboard-group dashboard-group-primary">
-              <div class="dashboard-group-heading">
-                <h3>Net Worth Summary</h3>
-                <p>Balances plus investment holdings at cost, less outstanding liabilities</p>
+          <section class="data-confidence" aria-label="Dashboard data context">
+            <div class="confidence-item">
+              <span>Local ledger</span>
+              <strong id="dashboardScopeSummary">0 drafts · 0 uploaded records</strong>
+              <small>Dashboard uses records cached in this browser</small>
+            </div>
+            <div class="confidence-item">
+              <span>Latest record</span>
+              <strong id="dashboardLatestActivity">No activity yet</strong>
+              <small id="dashboardLastUploadMarked">No upload requests marked</small>
+            </div>
+            <div class="confidence-item">
+              <span>Google Sheet</span>
+              <strong id="dashboardConnectionState">Not connected</strong>
+              <small id="dashboardLastSheetRefresh" aria-live="polite">Never refreshed</small>
+              <button class="text-action" id="dashboardSheetAction" type="button">Connect Sheet</button>
+            </div>
+            <div class="confidence-item">
+              <span>Currency scope</span>
+              <strong id="dashboardCurrencyScope">No currency data</strong>
+              <small id="dashboardCurrencyWarning">Totals do not apply FX conversion</small>
+            </div>
+          </section>
+
+          <section class="setup-guide" id="dashboardSetupCard" aria-labelledby="dashboardSetupTitle">
+            <div class="setup-guide-heading">
+              <div>
+                <p class="section-kicker">Getting started</p>
+                <h3 id="dashboardSetupTitle">Finish setting up your ledger</h3>
+                <p>FolioLedger works locally first. Complete the essentials so the dashboard reflects your real starting point.</p>
               </div>
-              <div class="dashboard-grid dashboard-grid-primary">
-                <div class="summary-item">
-                  <span>Net Asset Estimate</span>
-                  <strong id="dashboardNetAsset">0.00</strong>
-                  <small>Cash balance + platform cash + holdings at cost - total liabilities</small>
+              <div class="setup-progress-copy">
+                <strong id="dashboardSetupProgress">1 of 3 essentials ready</strong>
+                <span class="setup-progress-track" aria-hidden="true"><i id="dashboardSetupProgressBar"></i></span>
+              </div>
+            </div>
+            <div class="setup-checklist" id="dashboardSetupChecklist"></div>
+          </section>
+
+          <section class="dashboard-hero" aria-label="Net worth overview">
+            <div class="dashboard-hero-main">
+              <div class="hero-label-row">
+                <span class="hero-eyebrow">Net Asset Estimate</span>
+                <span class="hero-badge">Local estimate</span>
+              </div>
+              <div class="hero-value-row">
+                <strong id="dashboardNetAsset">0.00</strong>
+                <span id="dashboardCurrencyLabel">—</span>
+              </div>
+              <p>Includes drafts and uploaded records cached in this browser. Holdings use recorded cost; foreign currencies are not converted.</p>
+              <div class="hero-totals">
+                <div>
+                  <span>Total assets</span>
+                  <strong id="dashboardTotalAssets">0.00</strong>
+                  <button class="text-action" data-dashboard-section="dashboardAssetDetails" type="button">View asset balances</button>
                 </div>
-                <div class="summary-item">
-                  <span>Cash Balance</span>
-                  <strong id="dashboardEndingCash">0.00</strong>
-                  <small>Cash accounts after tracked cash activity</small>
-                </div>
-                <div class="summary-item">
-                  <span>Platform Cash Balance</span>
-                  <strong id="dashboardEndingInvestmentCash">0.00</strong>
-                  <small>Cash or buying power inside investment platforms</small>
-                </div>
-                <div class="summary-item">
-                  <span>Investment Holdings at Cost</span>
-                  <strong id="dashboardEndingInvestmentCostBasis">0.00</strong>
-                  <small>Opening holdings plus tracked buys</small>
-                </div>
-                <div class="summary-item">
-                  <span>Credit Card Outstanding</span>
-                  <strong id="dashboardCreditCardOutstanding">0.00</strong>
-                  <small>Card debt deducted from net worth</small>
-                </div>
-                <div class="summary-item">
-                  <span>Loan Outstanding</span>
-                  <strong id="dashboardLoanOutstanding">0.00</strong>
-                  <small>Remaining principal across active loans</small>
-                </div>
-                <div class="summary-item">
-                  <span>Total Liabilities</span>
+                <div>
+                  <span>Total liabilities</span>
                   <strong id="dashboardTotalLiabilities">0.00</strong>
-                  <small>Credit card debt + remaining loan principal</small>
+                  <button class="text-action" data-dashboard-section="dashboardLiabilityDetails" type="button">View liabilities</button>
                 </div>
               </div>
+            </div>
+
+            <div class="dashboard-composition">
+              <div class="section-heading-compact">
+                <div>
+                  <h3>Asset composition</h3>
+                  <p>Positive balances only; investments shown at cost</p>
+                </div>
+              </div>
+              <div class="composition-bar" id="dashboardAssetComposition" role="img" aria-label="Asset composition bar">
+                <span class="composition-cash" id="dashboardCashComposition"></span>
+                <span class="composition-platform" id="dashboardPlatformComposition"></span>
+                <span class="composition-investment" id="dashboardInvestmentComposition"></span>
+              </div>
+              <p class="composition-status" id="dashboardCompositionStatus" role="status"></p>
+              <div class="composition-legend">
+                <button class="composition-row" data-dashboard-section="dashboardCashBalancesCard" type="button">
+                  <span><i class="legend-dot legend-cash"></i>Cash</span>
+                  <strong id="dashboardEndingCash">0.00</strong>
+                </button>
+                <button class="composition-row" data-dashboard-section="dashboardPlatformBalancesCard" type="button">
+                  <span><i class="legend-dot legend-platform"></i>Platform cash</span>
+                  <strong id="dashboardEndingInvestmentCash">0.00</strong>
+                </button>
+                <button class="composition-row" data-dashboard-section="dashboardHoldingsCard" type="button">
+                  <span><i class="legend-dot legend-investment"></i>Investments at cost</span>
+                  <strong id="dashboardEndingInvestmentCostBasis">0.00</strong>
+                </button>
+              </div>
+            </div>
+          </section>
+
+          <section class="draft-strip" aria-label="Pending draft summary">
+            <div class="draft-strip-title">
+              <span class="draft-indicator" aria-hidden="true"></span>
+              <div>
+                <strong><span id="pendingCount">0</span> drafts waiting</strong>
+                <small>Review local records before uploading</small>
+              </div>
+            </div>
+            <div class="draft-breakdown">
+              <span>Income <strong id="incomeTotal">0.00</strong></span>
+              <span>Expense <strong id="expenseTotal">0.00</strong></span>
+              <span>Investing <strong id="investedTotal">0.00</strong></span>
+            </div>
+            <button class="secondary-action compact-action" id="dashboardReviewButton" type="button"><svg class="action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M5 4h14v16H5z"></path><path d="M8 9h8M8 13h8M8 17h5"></path></svg><span>Review drafts</span></button>
+          </section>
+
+          <div class="dashboard-insights">
+            <section class="dashboard-card recent-activity-card">
+              <div class="dashboard-card-heading">
+                <div>
+                  <h3>Recent activity</h3>
+                  <p><span id="dashboardPending">0</span> local drafts · <span id="dashboardUploaded">0</span> uploaded history records</p>
+                </div>
+                <button class="secondary-action compact-action" id="dashboardHistoryButton" type="button"><svg class="action-icon" aria-hidden="true" focusable="false" viewBox="0 0 24 24"><path d="M4.5 7.5A8.5 8.5 0 1 1 3.7 16"></path><path d="M3 5v4h4"></path><path d="M12 7v5l3 2"></path></svg><span>View history</span></button>
+              </div>
+              <div class="recent-activity-list" id="dashboardRecentActivityList"></div>
             </section>
 
-            <section class="dashboard-group">
-              <div class="dashboard-group-heading">
-                <h3>Opening Positions</h3>
-                <p>Starting balances before tracked activity</p>
-              </div>
-              <div class="dashboard-grid">
-                <div class="summary-item">
-                  <span>Opening Cash</span>
-                  <strong id="dashboardOpeningCash">0.00</strong>
-                  <small>Cash account balances at the starting point</small>
+            <div class="dashboard-side-stack">
+              <section class="dashboard-card compact-metrics-card" id="dashboardCashFlowCard" tabindex="-1">
+                <div class="dashboard-card-heading">
+                  <div>
+                    <h3>Cash flow</h3>
+                    <p>Recorded activity across local entries</p>
+                  </div>
+                  <button class="text-action" data-open-tab="history" type="button">View activity</button>
                 </div>
-                <div class="summary-item">
-                  <span>Opening Platform Cash</span>
-                  <strong id="dashboardOpeningInvestmentCash">0.00</strong>
-                  <small>Starting buying power in investment platforms</small>
+                <div class="compact-metric-list">
+                  <div><span>Cash inflow</span><strong id="dashboardIncome">0.00</strong></div>
+                  <div><span>Total expense</span><strong id="dashboardExpense">0.00</strong></div>
+                  <div><span>Actual cash outflow</span><strong id="dashboardCashOutflow">0.00</strong></div>
                 </div>
-                <div class="summary-item">
-                  <span>Opening Holdings at Cost</span>
-                  <strong id="dashboardOpeningInvestmentCostBasis">0.00</strong>
-                  <small>Investment holdings already owned at cost</small>
-                </div>
-              </div>
-            </section>
+              </section>
 
-            <section class="dashboard-group">
-              <div class="dashboard-group-heading">
-                <h3>Cash Flow</h3>
-                <p>Expense activity and actual cash movement</p>
-              </div>
-              <div class="dashboard-grid">
-                <div class="summary-item">
-                  <span>Cash Inflow</span>
-                  <strong id="dashboardIncome">0.00</strong>
-                  <small>Income transactions into cash accounts</small>
+              <section class="dashboard-card compact-metrics-card" id="dashboardInvestmentActivityCard" tabindex="-1">
+                <div class="dashboard-card-heading">
+                  <div>
+                    <h3>Investment activity</h3>
+                    <p>Cash converted into holdings at cost</p>
+                  </div>
+                  <button class="text-action" data-open-tab="investment" type="button">Record investment</button>
                 </div>
-                <div class="summary-item">
-                  <span>Total Expense</span>
-                  <strong id="dashboardExpense">0.00</strong>
-                  <small>Cash expenses + card total repayable + loan interest and fees</small>
+                <div class="compact-metric-list">
+                  <div><span>Buy from cash</span><strong id="dashboardInvestmentBuyFromCash">0.00</strong></div>
+                  <div><span>Buy from platform cash</span><strong id="dashboardInvestmentBuyFromInvestmentCash">0.00</strong></div>
+                  <div><span>Total buy</span><strong id="dashboardInvestmentBuyTotal">0.00</strong></div>
                 </div>
-                <div class="summary-item">
-                  <span>Actual Cash Outflow</span>
-                  <strong id="dashboardCashOutflow">0.00</strong>
-                  <small>Cash expenses + credit card payments + full loan payments</small>
-                </div>
-              </div>
-            </section>
-
-            <section class="dashboard-group">
-              <div class="dashboard-group-heading">
-                <h3>Investment Activity</h3>
-                <p>Buy transactions that convert cash into holdings</p>
-              </div>
-              <div class="dashboard-grid">
-                <div class="summary-item">
-                  <span>Buy from Cash</span>
-                  <strong id="dashboardInvestmentBuyFromCash">0.00</strong>
-                  <small>Buy transactions funded by cash accounts</small>
-                </div>
-                <div class="summary-item">
-                  <span>Buy from Platform Cash</span>
-                  <strong id="dashboardInvestmentBuyFromInvestmentCash">0.00</strong>
-                  <small>Buy transactions funded by platform buying power</small>
-                </div>
-                <div class="summary-item">
-                  <span>Total Buy</span>
-                  <strong id="dashboardInvestmentBuyTotal">0.00</strong>
-                  <small>Buy from cash + buy from platform cash</small>
-                </div>
-              </div>
-            </section>
-
-            <section class="dashboard-group">
-              <div class="dashboard-group-heading">
-                <h3>Status</h3>
-                <p>Local transaction counts in this browser</p>
-              </div>
-              <div class="dashboard-grid dashboard-grid-status">
-                <div class="summary-item">
-                  <span>Pending Drafts</span>
-                  <strong id="dashboardPending">0</strong>
-                  <small>Local drafts waiting for upload</small>
-                </div>
-                <div class="summary-item">
-                  <span>Uploaded Records</span>
-                  <strong id="dashboardUploaded">0</strong>
-                  <small>Local records marked as uploaded</small>
-                </div>
-              </div>
-            </section>
+              </section>
+            </div>
           </div>
 
-          <div class="dashboard-sections">
-            <section class="settings-card">
+          <div class="dashboard-sections" id="dashboardAssetDetails" tabindex="-1">
+            <section class="settings-card" id="dashboardCashBalancesCard" tabindex="-1">
               <div class="form-heading">
                 <h2>Cash Balances</h2>
                 <p>Opening balances plus cash movements</p>
@@ -201,7 +223,7 @@
               <div class="metric-list" id="cashBalanceList"></div>
             </section>
 
-            <section class="settings-card">
+            <section class="settings-card" id="dashboardPlatformBalancesCard" tabindex="-1">
               <div class="form-heading">
                 <h2>Platform Cash Balances</h2>
                 <p>Cash or buying power inside investment accounts</p>
@@ -209,10 +231,14 @@
               <div class="metric-list" id="investmentCashBalanceList"></div>
             </section>
 
-            <section class="settings-card">
+            <section class="settings-card liability-card" id="dashboardLiabilityDetails" tabindex="-1">
               <div class="form-heading">
-                <h2>Credit Card Outstanding</h2>
-                <p>Debt and available credit by card</p>
+                <h2>Liabilities</h2>
+                <p>Credit cards and remaining loan principal</p>
+              </div>
+              <div class="compact-metric-list liability-metrics">
+                <div><span>Credit cards</span><strong id="dashboardCreditCardOutstanding">0.00</strong></div>
+                <div><span>Loans</span><strong id="dashboardLoanOutstanding">0.00</strong></div>
               </div>
               <div class="metric-list" id="creditCardBalanceList"></div>
             </section>
@@ -233,7 +259,7 @@
               <div class="metric-list" id="investmentAccountSummaryList"></div>
             </section>
 
-            <section class="settings-card dashboard-wide">
+            <section class="settings-card dashboard-wide" id="dashboardHoldingsCard" tabindex="-1">
               <div class="form-heading">
                 <h2>Holdings Estimate</h2>
                 <p>Units and invested amount; not current market value</p>
@@ -241,11 +267,27 @@
               <div class="metric-list" id="holdingSummaryList"></div>
             </section>
 
-            <section class="settings-card dashboard-wide">
-              <div class="form-heading">
-                <h2>Formula Reference</h2>
-                <p>How Dashboard metrics are calculated from local transactions</p>
+            <details class="settings-card dashboard-wide disclosure-card">
+              <summary>
+                <span>
+                  <strong>Starting positions</strong>
+                  <small>Opening balances and holdings recorded before tracked activity.</small>
+                </span>
+              </summary>
+              <div class="opening-position-grid">
+                <div><span>Opening cash</span><strong id="dashboardOpeningCash">0.00</strong></div>
+                <div><span>Opening platform cash</span><strong id="dashboardOpeningInvestmentCash">0.00</strong></div>
+                <div><span>Opening holdings at cost</span><strong id="dashboardOpeningInvestmentCostBasis">0.00</strong></div>
               </div>
+            </details>
+
+            <details class="settings-card dashboard-wide disclosure-card">
+              <summary>
+                <span>
+                  <strong>How the dashboard is calculated</strong>
+                  <small>Open the formula reference for balances, cash flow, and liabilities.</small>
+                </span>
+              </summary>
               <div class="formula-list">
                 <div class="formula-row">
                   <span>Cash Balance</span>
@@ -285,7 +327,7 @@
                 </div>
               </div>
               <p class="formula-note">Credit card purchases add expense and debt without reducing cash; card payments reduce cash and debt without adding expense again. Loan principal payments reduce cash and liability without creating expense, while loan interest and fees are expenses. Transfers remain internal movements, and investment holdings use cost basis.</p>
-            </section>
+            </details>
           </div>
         </section>
 
@@ -757,7 +799,7 @@
         <section class="entry-form" data-panel="upload">
           <div class="form-heading">
             <h2>Validate & Upload</h2>
-            <p>Review pending transactions before sending them to Google Sheet</p>
+            <p>Drafts are stored in this browser and already included in Dashboard totals. Upload sends valid drafts to Google Sheet, but browser no-cors mode cannot verify each write.</p>
           </div>
           <div class="action-row">
             <button class="primary-action" id="uploadButton" type="button">Confirm & Upload to Google Sheet</button>
@@ -768,8 +810,8 @@
 
         <section class="entry-form" data-panel="history">
           <div class="form-heading">
-            <h2>Uploaded History</h2>
-            <p>Transactions uploaded from this browser session</p>
+            <h2>Uploaded history in this browser</h2>
+            <p>Refresh from Google Sheet to load confirmed remote rows. Removing a record here is local-only.</p>
           </div>
           <div class="action-row">
             <button class="secondary-action" id="loadUploadedButton" type="button">Load Uploaded From Google Sheet</button>
@@ -805,7 +847,7 @@
                 <h2>Income Categories</h2>
                 <p>One item per line</p>
               </div>
-              <textarea id="incomeCategoriesInput" rows="7" spellcheck="false"></textarea>
+              <textarea id="incomeCategoriesInput" rows="7" spellcheck="false" aria-label="Income categories, one per line"></textarea>
             </section>
 
             <section class="settings-card">
@@ -813,7 +855,7 @@
                 <h2>Expense Categories</h2>
                 <p>One item per line</p>
               </div>
-              <textarea id="expenseCategoriesInput" rows="7" spellcheck="false"></textarea>
+              <textarea id="expenseCategoriesInput" rows="7" spellcheck="false" aria-label="Expense categories, one per line"></textarea>
             </section>
 
             <section class="settings-card">
@@ -821,7 +863,7 @@
                 <h2>Cash Accounts</h2>
                 <p>One item per line</p>
               </div>
-              <textarea id="cashAccountsInput" rows="7" spellcheck="false"></textarea>
+              <textarea id="cashAccountsInput" rows="7" spellcheck="false" aria-label="Cash accounts, one per line"></textarea>
             </section>
 
             <section class="settings-card dashboard-wide">
@@ -847,7 +889,7 @@
                 <h2>Investment Cash Accounts</h2>
                 <p>Cash or buying power inside investment platforms</p>
               </div>
-              <textarea id="investmentCashAccountsInput" rows="7" spellcheck="false"></textarea>
+              <textarea id="investmentCashAccountsInput" rows="7" spellcheck="false" aria-label="Investment cash accounts, one per line"></textarea>
             </section>
 
             <section class="settings-card">
@@ -855,7 +897,7 @@
                 <h2>Asset Holding Accounts</h2>
                 <p>One item per line</p>
               </div>
-              <textarea id="assetHoldingAccountsInput" rows="7" spellcheck="false"></textarea>
+              <textarea id="assetHoldingAccountsInput" rows="7" spellcheck="false" aria-label="Asset holding accounts, one per line"></textarea>
             </section>
 
             <section class="settings-card settings-wide">
@@ -1092,7 +1134,13 @@
       </section>
     </main>
 
-    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <div class="toast" id="toast" aria-hidden="true">
+      <div class="toast-copy" role="status" aria-live="polite">
+        <strong id="toastTitle"></strong>
+        <span id="toastMessage"></span>
+      </div>
+      <div class="toast-actions" id="toastActions"></div>
+    </div>
     <script src="app.js"></script>
   </body>
 </html>

@@ -3,6 +3,7 @@ const STORAGE_KEYS = {
   creditCardSettings: "assetTrackerCreditCardSettings",
   endpoint: "assetTrackerEndpoint",
   investmentSettings: "assetTrackerInvestmentSettings",
+  lastSheetRefreshAt: "assetTrackerLastSheetRefreshAt",
   loanSettings: "assetTrackerLoanSettings",
   legacyEntries: "assetTrackerRecentEntries",
   pending: "assetTrackerPendingTransactions",
@@ -65,6 +66,7 @@ const state = {
   creditCardSettings: readCreditCardSettings(),
   endpoint: localStorage.getItem(STORAGE_KEYS.endpoint) || "",
   investmentSettings: readInvestmentSettings(),
+  lastSheetRefreshAt: localStorage.getItem(STORAGE_KEYS.lastSheetRefreshAt) || "",
   loanSettings: readLoanSettings(),
   pending: readTransactions(STORAGE_KEYS.pending),
   uploaded: readTransactions(STORAGE_KEYS.uploaded),
@@ -74,6 +76,8 @@ const state = {
 migrateLegacyCreditCardLocalData();
 
 let investmentAmountManuallyEdited = false;
+let highlightedDraftId = "";
+let toastTimer = null;
 
 const today = new Date().toISOString().slice(0, 10);
 const historyFilter = defaultHistoryFilter();
@@ -84,6 +88,40 @@ document.querySelectorAll('input[type="date"]:not(.history-filter-date)').forEac
 
 document.querySelectorAll(".tab-button").forEach((button) => {
   button.addEventListener("click", () => showTab(button.dataset.tab));
+});
+
+document.getElementById("dashboardAddButton").addEventListener("click", () => showTab("cash"));
+document.getElementById("dashboardReviewButton").addEventListener("click", () => showTab("upload"));
+document.getElementById("dashboardHistoryButton").addEventListener("click", () => showTab("history"));
+
+document.addEventListener("click", (event) => {
+  const navigation = event.target.closest("[data-open-tab]");
+  if (navigation) {
+    const tabName = navigation.dataset.openTab;
+    if (["dashboard", "cash", "investment", "transfer", "credit-card", "loan", "upload", "history", "settings", "initial"].includes(tabName)) {
+      showTab(tabName);
+      if (tabName === "upload" && highlightedDraftId) focusDraftRow(highlightedDraftId);
+      const focusId = navigation.dataset.focusId;
+      if (focusId) focusElementById(focusId);
+    }
+  }
+
+  const drilldown = event.target.closest("[data-dashboard-section]");
+  if (drilldown) focusDashboardSection(drilldown.dataset.dashboardSection);
+
+  const activity = event.target.closest("[data-activity-id]");
+  if (activity) openActivityEntry(activity.dataset.activityId);
+
+  if (event.target.closest("[data-toast-dismiss]")) hideToast();
+});
+
+document.getElementById("dashboardSheetAction").addEventListener("click", () => {
+  if (state.endpoint) {
+    loadUploadedTransactionsFromSheet();
+  } else {
+    showTab("settings");
+    focusElementById("endpointInput");
+  }
 });
 
 document.getElementById("cashForm").addEventListener("submit", (event) => {
@@ -321,11 +359,76 @@ syncSettingsFromSheet();
 
 function showTab(tabName) {
   document.querySelectorAll(".tab-button").forEach((button) => {
-    button.classList.toggle("active", button.dataset.tab === tabName);
+    const isActive = button.dataset.tab === tabName;
+    button.classList.toggle("active", isActive);
+    if (isActive) {
+      button.setAttribute("aria-current", "page");
+    } else {
+      button.removeAttribute("aria-current");
+    }
   });
 
   document.querySelectorAll("[data-panel]").forEach((panel) => {
     panel.classList.toggle("active", panel.dataset.panel === tabName);
+  });
+}
+
+function focusElementById(elementId) {
+  window.requestAnimationFrame(() => {
+    const element = document.getElementById(elementId);
+    if (!element) return;
+    element.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" });
+    element.focus({ preventScroll: true });
+  });
+}
+
+function focusDashboardSection(elementId) {
+  const element = document.getElementById(elementId);
+  if (!element) return;
+  element.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "start" });
+  element.focus({ preventScroll: true });
+}
+
+function prefersReducedMotion() {
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
+function transactionRowById(id) {
+  return [...document.querySelectorAll("[data-transaction-id]")]
+    .find((row) => row.dataset.transactionId === id);
+}
+
+function focusDraftRow(id) {
+  window.requestAnimationFrame(() => {
+    const row = transactionRowById(id);
+    if (!row) return;
+    row.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" });
+    row.focus({ preventScroll: true });
+  });
+}
+
+function openActivityEntry(id) {
+  const entry = allLocalTransactions().find((item) => item.id === id);
+  if (!entry) return;
+  if (entry.status === "pending") {
+    editPendingTransaction(id);
+    return;
+  }
+
+  const date = transactionDisplayDate(entry);
+  if (date) {
+    historyFilter.startDate = date;
+    historyFilter.endDate = date;
+    syncHistoryFilterInputs();
+  }
+  renderHistory();
+  showTab("history");
+  window.requestAnimationFrame(() => {
+    const row = transactionRowById(id);
+    if (!row) return;
+    row.classList.add("is-highlighted");
+    row.scrollIntoView({ behavior: prefersReducedMotion() ? "auto" : "smooth", block: "center" });
+    row.focus({ preventScroll: true });
   });
 }
 
@@ -334,6 +437,8 @@ function handleDraftSubmit(event, kind, buildPayload) {
   const form = event.currentTarget;
   const payload = buildPayload(new FormData(form));
   const editingId = editState[kind];
+  const validation = validateTransaction(payload);
+  let wasEdited = false;
 
   if (editingId) {
     const index = state.pending.findIndex((entry) => entry.id === editingId);
@@ -345,13 +450,14 @@ function handleDraftSubmit(event, kind, buildPayload) {
         status: "pending",
         updatedAt: new Date().toISOString(),
       };
-      showToast("Pending transaction updated");
+      wasEdited = true;
     }
     editState[kind] = null;
   } else {
     state.pending = [payload, ...state.pending];
-    showToast("Saved as pending draft");
   }
+
+  highlightedDraftId = editingId || payload.id;
 
   persistTransactions();
   form.reset();
@@ -377,6 +483,7 @@ function handleDraftSubmit(event, kind, buildPayload) {
   updateFormMode("initialLoan");
   updateFormMode("loanPayment");
   render();
+  showDraftConfirmation(payload, validation, wasEdited);
 }
 
 function buildCashPayload(formData) {
@@ -851,11 +958,11 @@ async function uploadValidPendingTransactions() {
   }
 
   if (uploadedIds.length === validEntries.length) {
-    setInlineStatus("uploadStatus", `Upload completed. ${uploadedIds.length} transaction(s) uploaded.`);
-    showToast(`Uploaded ${uploadedIds.length} transaction(s)`);
+    setInlineStatus("uploadStatus", `Upload request sent for ${uploadedIds.length} transaction(s). Marked as uploaded in this browser; Google Sheet acceptance could not be confirmed.`);
+    showToast("Upload request sent · verification unavailable");
   } else {
-    setInlineStatus("uploadStatus", `Upload partially completed. ${uploadedIds.length} uploaded, ${validEntries.length - uploadedIds.length} still pending.`, "warning");
-    showToast(`Uploaded ${uploadedIds.length}; some transactions remain pending.`, "warning");
+    setInlineStatus("uploadStatus", `Upload request sent for ${uploadedIds.length}; ${validEntries.length - uploadedIds.length} remain as local drafts. Google Sheet acceptance could not be confirmed.`, "warning");
+    showToast(`Upload request sent for ${uploadedIds.length}; some drafts remain.`, "warning");
   }
 }
 
@@ -896,6 +1003,8 @@ async function loadUploadedTransactionsFromSheet() {
     ].filter((entry) => !isLegacyCreditCardTransaction(entry));
 
     state.uploaded = mergeTransactionsByRemoteId(state.uploaded, uploaded);
+    state.lastSheetRefreshAt = new Date().toISOString();
+    localStorage.setItem(STORAGE_KEYS.lastSheetRefreshAt, state.lastSheetRefreshAt);
     persistTransactions();
     render();
     showToast(`Loaded ${uploaded.length} uploaded transaction(s) from Google Sheet`);
@@ -1007,6 +1116,11 @@ function deleteTransaction(id) {
   const uploadedIndex = state.uploaded.findIndex((entry) => entry.id === id);
 
   if (pendingIndex === -1 && uploadedIndex === -1) return;
+  const isPending = pendingIndex >= 0;
+  const confirmation = isPending
+    ? "Delete this local draft? It has not been uploaded."
+    : "Remove this record from this browser? The Google Sheet row will not be deleted.";
+  if (!window.confirm(confirmation)) return;
 
   if (pendingIndex >= 0) {
     const entry = state.pending[pendingIndex];
@@ -1028,7 +1142,7 @@ function deleteTransaction(id) {
 
   persistTransactions();
   render();
-  showToast("Transaction deleted locally");
+  showToast(isPending ? "Local draft deleted" : "Record removed from this browser");
 }
 
 function fillCashForm(entry) {
@@ -1521,6 +1635,10 @@ function saveSettings() {
   }
   const loanSettings = normalizeLoanSettings({ loans: loanRows });
 
+  if (endpoint !== state.endpoint) {
+    state.lastSheetRefreshAt = "";
+    localStorage.removeItem(STORAGE_KEYS.lastSheetRefreshAt);
+  }
   state.endpoint = endpoint;
   state.writeToken = writeToken;
   state.cashSettings = cashSettings;
@@ -1620,6 +1738,7 @@ function clearAllLocalData() {
 
   Object.values(STORAGE_KEYS).forEach((key) => localStorage.removeItem(key));
   state.endpoint = "";
+  state.lastSheetRefreshAt = "";
   state.writeToken = "";
   state.pending = [];
   state.uploaded = [];
@@ -1733,6 +1852,7 @@ function render() {
 
 function renderDashboard() {
   const entries = allLocalTransactions();
+  const currencies = dashboardCurrencies(entries);
   const balances = accountBalances(entries);
   const cardBalances = creditCardBalances(entries);
   const loanBalanceGroups = loanBalances(entries);
@@ -1768,8 +1888,9 @@ function renderDashboard() {
   const endingCash = sumGroupValues(balances.cash);
   const endingInvestmentCash = sumGroupValues(balances.investmentCash);
   const loanCosts = loanPaymentCosts(entries);
+  const trackedAssets = endingCash + endingInvestmentCash + endingInvestmentCostBasis;
   const totalLiabilities = cardOutstanding + loanOutstanding;
-  const netAssetEstimate = endingCash + endingInvestmentCash + endingInvestmentCostBasis - totalLiabilities;
+  const netAssetEstimate = trackedAssets - totalLiabilities;
 
   document.getElementById("dashboardOpeningCash").textContent = formatMoney(openingCash);
   document.getElementById("dashboardOpeningInvestmentCash").textContent = formatMoney(openingInvestmentCash);
@@ -1786,16 +1907,342 @@ function renderDashboard() {
   document.getElementById("dashboardOpeningInvestmentCostBasis").textContent = formatMoney(openingInvestmentCostBasis);
   document.getElementById("dashboardEndingInvestmentCostBasis").textContent = formatMoney(endingInvestmentCostBasis);
   document.getElementById("dashboardEndingInvestmentCash").textContent = formatMoney(endingInvestmentCash);
+  document.getElementById("dashboardTotalAssets").textContent = formatMoney(trackedAssets);
   document.getElementById("dashboardNetAsset").textContent = formatMoney(netAssetEstimate);
   document.getElementById("dashboardPending").textContent = String(state.pending.length);
   document.getElementById("dashboardUploaded").textContent = String(state.uploaded.length);
+  document.getElementById("dashboardCurrencyLabel").textContent = currencies.length === 1 ? currencies[0] : currencies.length > 1 ? "Mixed" : "—";
 
-  renderMetricList("cashBalanceList", balances.cash, "No cash balances yet.");
-  renderMetricList("investmentCashBalanceList", balances.investmentCash, "No investment cash balances yet.");
+  renderMetricList("cashBalanceList", balances.cash, {
+    title: state.cashSettings.accounts.length ? "No cash balance recorded" : "No cash accounts configured",
+    body: state.cashSettings.accounts.length
+      ? "Add the amount already held in your cash or bank accounts."
+      : "Add the accounts you use before recording balances.",
+    actionLabel: state.cashSettings.accounts.length ? "Add opening balance" : "Set up cash accounts",
+    tab: state.cashSettings.accounts.length ? "initial" : "settings",
+  });
+  renderMetricList("investmentCashBalanceList", balances.investmentCash, {
+    title: state.investmentSettings.investmentCashAccounts.length ? "No platform cash balance recorded" : "No investment cash accounts configured",
+    body: state.investmentSettings.investmentCashAccounts.length
+      ? "Add cash or buying power already held in an investment platform."
+      : "Set up the investment cash accounts you use first.",
+    actionLabel: state.investmentSettings.investmentCashAccounts.length ? "Add opening balance" : "Set up investment accounts",
+    tab: state.investmentSettings.investmentCashAccounts.length ? "initial" : "settings",
+  });
   renderCreditCardBalanceList("creditCardBalanceList", cardBalances);
-  renderMetricList("assetTypeSummaryList", groupInvestments(entries, "asset_type"));
-  renderMetricList("investmentAccountSummaryList", groupInvestments(entries, "destination_investment_account"));
+  renderMetricList("assetTypeSummaryList", groupInvestments(entries, "asset_type"), guidedEmptyConfig(
+    "No investment activity yet",
+    "Record a buy or add holdings you already own.",
+    "Record investment",
+    "investment",
+  ));
+  renderMetricList("investmentAccountSummaryList", groupInvestments(entries, "destination_investment_account"), guidedEmptyConfig(
+    "No investment accounts in use yet",
+    "Set up an investment account, then record a holding or buy.",
+    "Set up investments",
+    "settings",
+  ));
   renderHoldingsList(entries);
+  renderDataConfidence(entries, currencies);
+  renderSetupGuidance(entries);
+  renderAssetComposition({ cash: endingCash, platformCash: endingInvestmentCash, holdings: endingInvestmentCostBasis, mixedCurrency: currencies.length > 1 });
+  renderRecentActivity(entries);
+}
+
+function renderDataConfidence(entries, currencies) {
+  document.getElementById("dashboardScopeSummary").textContent = `${state.pending.length} local draft${state.pending.length === 1 ? "" : "s"} · ${state.uploaded.length} uploaded history record${state.uploaded.length === 1 ? "" : "s"}`;
+  document.getElementById("dashboardLatestActivity").textContent = formatLocalTimestamp(latestEntryTimestamp(entries), "No activity yet");
+
+  const lastUploadMarked = entries
+    .map((entry) => text(entry.uploadedAt))
+    .filter(Boolean)
+    .sort()
+    .at(-1);
+  document.getElementById("dashboardLastUploadMarked").textContent = lastUploadMarked
+    ? `Last upload marked here ${formatLocalTimestamp(lastUploadMarked)}`
+    : "No upload requests marked";
+
+  document.getElementById("dashboardConnectionState").textContent = state.endpoint ? "Connection configured" : "Not connected";
+  document.getElementById("dashboardLastSheetRefresh").textContent = state.lastSheetRefreshAt
+    ? `Sheet history refreshed ${formatLocalTimestamp(state.lastSheetRefreshAt)}`
+    : state.endpoint ? "Sheet history not refreshed yet" : "Connect in Settings to load remote history";
+  document.getElementById("dashboardSheetAction").textContent = state.endpoint ? "Refresh Sheet history" : "Connect Sheet";
+
+  const currencyScope = document.getElementById("dashboardCurrencyScope");
+  const currencyWarning = document.getElementById("dashboardCurrencyWarning");
+  if (currencies.length === 0) {
+    currencyScope.textContent = "No currency data";
+    currencyWarning.textContent = "Totals do not apply FX conversion";
+  } else if (currencies.length === 1) {
+    currencyScope.textContent = `${currencies[0]} ledger`;
+    currencyWarning.textContent = "One recorded currency · no FX needed";
+  } else {
+    currencyScope.textContent = `Mixed · ${currencies.join(", ")}`;
+    currencyWarning.textContent = "Raw amounts combined · no FX conversion";
+  }
+  currencyWarning.classList.toggle("warning", currencies.length > 1);
+}
+
+function renderSetupGuidance(entries) {
+  const steps = setupChecklistState(entries);
+  const essentialSteps = steps.filter((step) => !step.optional);
+  const completeCount = essentialSteps.filter((step) => step.complete).length;
+  const card = document.getElementById("dashboardSetupCard");
+  const progress = Math.round((completeCount / essentialSteps.length) * 100);
+
+  card.classList.toggle("setup-complete", completeCount === essentialSteps.length);
+  document.getElementById("dashboardSetupTitle").textContent = completeCount === essentialSteps.length
+    ? "Ledger setup is ready"
+    : "Finish setting up your ledger";
+  document.getElementById("dashboardSetupProgress").textContent = `${completeCount} of ${essentialSteps.length} essentials ready`;
+  document.getElementById("dashboardSetupProgressBar").style.width = `${progress}%`;
+  document.getElementById("dashboardSetupChecklist").innerHTML = steps.map((step, index) => `
+    <article class="setup-step ${step.complete ? "complete" : ""} ${step.optional ? "optional" : ""}">
+      <span class="setup-step-marker" aria-hidden="true">${step.complete ? "✓" : index + 1}</span>
+      <div>
+        <strong>${escapeHtml(step.label)}</strong>
+        <p>${escapeHtml(step.description)}</p>
+      </div>
+      <button class="text-action" data-open-tab="${escapeHtml(step.tab)}"${step.focusId ? ` data-focus-id="${escapeHtml(step.focusId)}"` : ""} type="button">${escapeHtml(step.action)}</button>
+    </article>
+  `).join("");
+}
+
+function setupChecklistState(entries) {
+  const hasOpeningPosition = entries.some(isOpeningPositionEntry);
+  const hasActivity = entries.some((entry) => !isOpeningPositionEntry(entry));
+  return [
+    {
+      key: "accounts",
+      label: "Cash accounts available",
+      description: "Review the accounts and categories used by transaction forms.",
+      complete: state.cashSettings.accounts.length > 0,
+      tab: "settings",
+      focusId: "cashAccountsInput",
+      action: "Review settings",
+      optional: false,
+    },
+    {
+      key: "opening",
+      label: "Add your starting position",
+      description: "Record existing cash, investments, card debt, or loans.",
+      complete: hasOpeningPosition,
+      tab: "initial",
+      action: hasOpeningPosition ? "Review starting data" : "Add starting data",
+      optional: false,
+    },
+    {
+      key: "activity",
+      label: "Record your first transaction",
+      description: "New entries are saved locally as drafts before upload.",
+      complete: hasActivity,
+      tab: "cash",
+      action: hasActivity ? "Add another" : "Add transaction",
+      optional: false,
+    },
+    {
+      key: "connection",
+      label: "Optional · Connect Google Sheet",
+      description: "Send reviewed drafts and refresh remote history when you choose.",
+      complete: Boolean(state.endpoint),
+      tab: "settings",
+      focusId: "endpointInput",
+      action: state.endpoint ? "Review connection" : "Connect Sheet",
+      optional: true,
+    },
+  ];
+}
+
+function isOpeningPositionEntry(entry) {
+  if (entry.table === SHEETS.openingHolding) return true;
+  if (entry.table === SHEETS.movement) {
+    return ["opening_balance", "opening_credit_card_balance"].includes(text(entry.data.movement_type));
+  }
+  if (entry.table === SHEETS.loan) {
+    return ["opening_balance", "disbursement"].includes(normalizeLoanEventType(entry.data.event_type));
+  }
+  return false;
+}
+
+function latestEntryTimestamp(entries) {
+  return entries
+    .map((entry) => text(entry.updatedAt || entry.createdAt || entry.data?.created_at))
+    .filter((value) => !Number.isNaN(Date.parse(value)))
+    .sort()
+    .at(-1) || "";
+}
+
+function formatLocalTimestamp(value, fallback = "") {
+  if (!value || Number.isNaN(Date.parse(value))) return fallback;
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date(value));
+}
+
+function dashboardCurrencies(entries) {
+  return [...new Set(entries
+    .map((entry) => text(entry.data?.currency || entry.summary?.currency).toUpperCase())
+    .filter(Boolean))]
+    .sort();
+}
+
+function renderAssetComposition({ cash, platformCash, holdings, mixedCurrency = false }) {
+  const values = [Number(cash), Number(platformCash), Number(holdings)];
+  const segments = [
+    document.getElementById("dashboardCashComposition"),
+    document.getElementById("dashboardPlatformComposition"),
+    document.getElementById("dashboardInvestmentComposition"),
+  ];
+  const composition = document.getElementById("dashboardAssetComposition");
+  const status = document.getElementById("dashboardCompositionStatus");
+  const hasNegativeBalance = values.some((value) => !Number.isFinite(value) || value < 0);
+  const total = values.reduce((sum, value) => sum + value, 0);
+
+  segments.forEach((segment) => {
+    segment.style.width = "0%";
+  });
+
+  if (mixedCurrency) {
+    status.textContent = "Composition is unavailable for mixed currencies because no FX conversion is applied.";
+    composition.setAttribute("aria-label", "Asset composition unavailable because the dashboard contains mixed currencies without FX conversion");
+    return;
+  }
+
+  if (hasNegativeBalance) {
+    status.textContent = "Composition is unavailable while an asset balance is negative.";
+    composition.setAttribute("aria-label", "Asset composition unavailable because an asset balance is negative");
+    return;
+  }
+
+  if (!(total > 0)) {
+    status.textContent = "Add balances or holdings to see the asset composition.";
+    composition.setAttribute("aria-label", "No positive asset balances available for composition");
+    return;
+  }
+
+  segments.forEach((segment, index) => {
+    segment.style.width = `${(values[index] / total) * 100}%`;
+  });
+  status.textContent = "";
+  composition.setAttribute(
+    "aria-label",
+    `Asset composition: cash ${formatMoney(cash)}, platform cash ${formatMoney(platformCash)}, investments at cost ${formatMoney(holdings)}`,
+  );
+}
+
+function renderRecentActivity(entries) {
+  const element = document.getElementById("dashboardRecentActivityList");
+  const recentEntries = [...entries]
+    .sort((a, b) => recentActivitySortKey(b).localeCompare(recentActivitySortKey(a)))
+    .slice(0, 5);
+
+  if (recentEntries.length === 0) {
+    element.innerHTML = guidedEmptyMarkup({
+      title: "No activity yet",
+      body: "Start with balances you already have, or record today's first transaction.",
+      actions: [
+        { label: "Add starting data", tab: "initial" },
+        { label: "Add transaction", tab: "cash" },
+      ],
+    });
+    return;
+  }
+
+  element.innerHTML = recentEntries.map((entry) => {
+    const kind = text(entry.summary?.kind || entry.table);
+    const label = text(entry.summary?.label || entry.table);
+    const currency = text(entry.summary?.currency);
+    const amount = Number(entry.summary?.amount || 0);
+    const amountText = amount
+      ? `${formatMoney(amount)}${currency ? ` ${currency}` : ""}`
+      : activityKindLabel(kind);
+    const trustState = transactionTrustState(entry);
+    const date = transactionDisplayDate(entry);
+    const accessibleAction = entry.status === "pending" ? "Edit draft" : "View history record";
+
+    return `
+      <button class="activity-row" data-activity-id="${escapeHtml(entry.id)}" type="button" aria-label="${escapeHtml(`${accessibleAction}, ${label}, ${amountText}, ${date}`)}">
+        <span class="activity-icon activity-icon-${escapeHtml(activityTone(kind))}" aria-hidden="true">${activityIcon(kind)}</span>
+        <span class="activity-copy">
+          <strong>${escapeHtml(label)}</strong>
+          <span>${escapeHtml(activityKindLabel(kind))} · <time datetime="${escapeHtml(date)}">${escapeHtml(date)}</time></span>
+        </span>
+        <strong class="activity-amount">${escapeHtml(amountText)}</strong>
+        <span class="activity-status ${trustState.className}" title="${escapeHtml(trustState.detail)}">${escapeHtml(trustState.label)}</span>
+      </button>
+    `;
+  }).join("");
+}
+
+function transactionTrustState(entry) {
+  if (entry.status === "pending") {
+    return {
+      label: "Local draft",
+      detail: "Included in this dashboard; not sent to Google Sheet.",
+      className: "activity-status-pending",
+    };
+  }
+  if (String(entry.id).startsWith("sheet:")) {
+    return {
+      label: "Loaded from Sheet",
+      detail: "This browser read this row from Google Sheet.",
+      className: "activity-status-confirmed",
+    };
+  }
+  return {
+    label: "Upload requested",
+    detail: "The request was sent; Google Sheet acceptance could not be verified by this browser.",
+    className: "activity-status-requested",
+  };
+}
+
+function recentActivitySortKey(entry) {
+  return [
+    transactionDisplayDate(entry),
+    text(entry.updatedAt || entry.createdAt || entry.data?.created_at),
+    text(entry.id),
+  ].join("|");
+}
+
+function activityKindLabel(kind) {
+  const labels = {
+    income: "Income",
+    expense: "Expense",
+    investment: "Investment buy",
+    transfer: "Transfer",
+    opening_balance: "Opening balance",
+    opening_investment: "Opening holding",
+    opening_credit_card_balance: "Opening card balance",
+    credit_card_payment: "Card payment",
+    disbursement: "Loan disbursement",
+    regular_payment: "Loan payment",
+    extra_payment: "Extra loan payment",
+    settlement: "Loan settlement",
+  };
+  return labels[kind] || "Ledger activity";
+}
+
+function activityTone(kind) {
+  if (kind === "income") return "income";
+  if (["expense", "opening_credit_card_balance"].includes(kind)) return "expense";
+  if (["investment", "opening_investment"].includes(kind)) return "investment";
+  if (["transfer", "opening_balance"].includes(kind)) return "transfer";
+  if (["credit_card_payment", "regular_payment", "extra_payment", "settlement", "disbursement"].includes(kind)) return "liability";
+  return "neutral";
+}
+
+function activityIcon(kind) {
+  const tone = activityTone(kind);
+  const icons = {
+    income: '<path d="M12 4v16M7 9l5-5 5 5"></path>',
+    expense: '<path d="M12 4v16M7 15l5 5 5-5"></path>',
+    investment: '<path d="M4 18 10 12l3 3 7-8"></path><path d="M16 7h4v4"></path>',
+    transfer: '<path d="M4 8h16M16 5l4 3-4 3M20 16H4M8 13l-4 3 4 3"></path>',
+    liability: '<rect x="3" y="6" width="18" height="12" rx="2"></rect><path d="M3 10h18"></path>',
+    neutral: '<circle cx="12" cy="12" r="7"></circle><path d="M12 9v6M9 12h6"></path>',
+  };
+  return `<svg viewBox="0 0 24 24" focusable="false">${icons[tone]}</svg>`;
 }
 
 function allLocalTransactions() {
@@ -1959,7 +2406,11 @@ function renderCreditCardBalanceList(elementId, balances, includeLimit = false) 
   const element = document.getElementById(elementId);
   const cards = state.creditCardSettings.cards;
   if (cards.length === 0) {
-    element.innerHTML = '<div class="history-empty">No credit cards configured.</div>';
+    element.innerHTML = guidedEmptyMarkup({
+      title: "No credit cards configured",
+      body: "Add a card only if you want to track card purchases and outstanding debt.",
+      actions: [{ label: "Set up credit cards", tab: "settings" }],
+    });
     return;
   }
   element.innerHTML = cards.map((card) => {
@@ -2082,12 +2533,37 @@ function investmentGroupKey(entry, fieldName) {
   return entry.data[fieldName] || "Unassigned";
 }
 
-function renderMetricList(elementId, groups, emptyText = "No investment data yet.") {
+function guidedEmptyConfig(title, body, actionLabel, tab, focusId = "") {
+  return {
+    title,
+    body,
+    actions: actionLabel ? [{ label: actionLabel, tab, focusId }] : [],
+  };
+}
+
+function guidedEmptyMarkup(config) {
+  const normalized = typeof config === "string"
+    ? { title: config, body: "", actions: [] }
+    : { title: "Nothing here yet", body: "", actions: [], ...config };
+  const actions = (normalized.actions || []).map((action) => `
+    <button class="secondary-action compact-action" data-open-tab="${escapeHtml(action.tab)}"${action.focusId ? ` data-focus-id="${escapeHtml(action.focusId)}"` : ""} type="button">${escapeHtml(action.label)}</button>
+  `).join("");
+  return `
+    <div class="guided-empty">
+      <span class="guided-empty-mark" aria-hidden="true"></span>
+      <strong>${escapeHtml(normalized.title)}</strong>
+      ${normalized.body ? `<p>${escapeHtml(normalized.body)}</p>` : ""}
+      ${actions ? `<div class="guided-empty-actions">${actions}</div>` : ""}
+    </div>
+  `;
+}
+
+function renderMetricList(elementId, groups, emptyState = "No investment data yet.") {
   const element = document.getElementById(elementId);
   const rows = Object.entries(groups).sort((a, b) => b[1] - a[1]);
 
   if (rows.length === 0) {
-    element.innerHTML = `<div class="history-empty">${escapeHtml(emptyText)}</div>`;
+    element.innerHTML = guidedEmptyMarkup(emptyState);
     return;
   }
 
@@ -2122,7 +2598,20 @@ function renderHoldingsList(entries) {
   const element = document.getElementById("holdingSummaryList");
 
   if (rows.length === 0) {
-    element.innerHTML = '<div class="history-empty">No holdings yet.</div>';
+    const hasInvestmentSetup = state.investmentSettings.assets.length > 0
+      && state.investmentSettings.assetHoldingAccounts.length > 0;
+    element.innerHTML = guidedEmptyMarkup({
+      title: hasInvestmentSetup ? "No holdings recorded" : "No investments configured",
+      body: hasInvestmentSetup
+        ? "Add holdings you already own or record a new investment buy."
+        : "Set up assets and holding accounts before recording investments.",
+      actions: hasInvestmentSetup
+        ? [
+          { label: "Add opening holding", tab: "initial" },
+          { label: "Record a buy", tab: "investment" },
+        ]
+        : [{ label: "Set up investments", tab: "settings" }],
+    });
     return;
   }
 
@@ -2157,6 +2646,7 @@ function renderSummary() {
   );
 
   document.getElementById("pendingCount").textContent = String(state.pending.length);
+  document.querySelector(".draft-strip").classList.toggle("is-empty", state.pending.length === 0);
   document.getElementById("incomeTotal").textContent = formatMoney(totals.income);
   document.getElementById("expenseTotal").textContent = formatMoney(totals.expense);
   document.getElementById("investedTotal").textContent = formatMoney(totals.invested);
@@ -2166,7 +2656,14 @@ function renderUploadList() {
   const uploadList = document.getElementById("uploadList");
 
   if (state.pending.length === 0) {
-    uploadList.innerHTML = '<div class="history-empty">No pending transactions.</div>';
+    uploadList.innerHTML = guidedEmptyMarkup({
+      title: "No drafts waiting",
+      body: "New transactions are saved here for review before upload.",
+      actions: [
+        { label: "Add transaction", tab: "cash" },
+        { label: "Back to Dashboard", tab: "dashboard" },
+      ],
+    });
     return;
   }
 
@@ -2189,7 +2686,18 @@ function renderHistory() {
 
   if (state.uploaded.length === 0) {
     renderHistoryFilterStatus(0);
-    historyList.innerHTML = '<div class="history-empty">No uploaded transactions yet.</div>';
+    historyList.innerHTML = guidedEmptyMarkup({
+      title: state.endpoint ? "No uploaded records cached yet" : "No uploaded records cached in this browser",
+      body: state.endpoint
+        ? "Load from Google Sheet to refresh confirmed remote records."
+        : "Connect Google Sheet to load records created elsewhere, or keep working locally.",
+      actions: state.endpoint
+        ? []
+        : [
+          { label: "Connect Google Sheet", tab: "settings", focusId: "endpointInput" },
+          { label: "Add transaction", tab: "cash" },
+        ],
+    });
     return;
   }
 
@@ -2282,21 +2790,23 @@ function renderTransactionRow(entry, options) {
   const date = transactionDisplayDate(entry);
   const title = entry.summary.label || entry.table;
   const amount = entry.summary.amount ? `${formatMoney(entry.summary.amount)} ${entry.summary.currency}` : entry.summary.kind;
-  const statusClass = validation.valid ? "status-good" : "status-bad";
-  const statusText = validation.valid ? entry.status : validation.errors.join(", ");
+  const trustState = transactionTrustState(entry);
+  const statusClass = validation.valid ? trustState.className : "status-bad";
+  const statusText = validation.valid ? trustState.label : validation.errors.join(", ");
   const editAction = options.editable
     ? `<button class="secondary-action compact-action" data-edit-id="${escapeHtml(entry.id)}" type="button">Edit</button>`
     : "";
   const deleteAction = options.deletable
-    ? `<button class="danger-action compact-action" data-delete-id="${escapeHtml(entry.id)}" type="button">Delete</button>`
+    ? `<button class="danger-action compact-action" data-delete-id="${escapeHtml(entry.id)}" type="button">${entry.status === "pending" ? "Delete draft" : "Remove from browser"}</button>`
     : "";
+  const isHighlighted = entry.id === highlightedDraftId;
 
   return `
-    <article class="history-row transaction-row">
+    <article class="history-row transaction-row${isHighlighted ? " is-highlighted" : ""}" data-transaction-id="${escapeHtml(entry.id)}" tabindex="-1">
       <small>${escapeHtml(date)}<br>${escapeHtml(entry.table)}</small>
       <div>
         <strong>${escapeHtml(title)}</strong>
-        <span class="${statusClass}">${escapeHtml(statusText)}</span>
+        <span class="${statusClass}" title="${escapeHtml(validation.valid ? trustState.detail : statusText)}">${escapeHtml(statusText)}</span>
       </div>
       <span>${escapeHtml(amount)}</span>
       <div class="row-actions">${editAction}${deleteAction}</div>
@@ -2321,7 +2831,7 @@ function renderCashDropdowns() {
   if (accountGroup === "credit_card") {
     renderCreditCardOptions(accountSelect, true);
   } else {
-    renderOptionsWithPlaceholder(accountSelect, state.cashSettings.accounts, "Set cash accounts in Settings");
+    renderOptionsWithPlaceholder(accountSelect, state.cashSettings.accounts, "Set cash accounts in Settings", lastUsedCashTransactionAccount());
   }
   syncCashTransactionCurrency();
   renderCashInstallmentFields();
@@ -2441,7 +2951,7 @@ function moneyMatches(actual, expected) {
 function renderCreditCardDropdowns() {
   const paymentForm = document.getElementById("cardPaymentForm");
   const openingForm = document.getElementById("cardOpeningForm");
-  renderOptionsWithPlaceholder(paymentForm.elements.cashAccount, state.cashSettings.accounts, "Set cash accounts in Settings");
+  renderOptionsWithPlaceholder(paymentForm.elements.cashAccount, state.cashSettings.accounts, "Set cash accounts in Settings", lastUsedPaymentCashAccount());
   renderCreditCardOptions(paymentForm.elements.creditCardId, true);
   renderCreditCardOptions(openingForm.elements.creditCardId, true);
   syncCreditCardFormCurrency("cardPaymentForm");
@@ -2482,15 +2992,15 @@ function renderInvestmentDropdowns() {
 
   form.elements.sourceCashGroup.value = sourceCashGroup;
   renderAssetOptions(form.elements.ticker, state.investmentSettings.assets, "Set investment assets in Settings");
-  renderOptionsWithPlaceholder(form.elements.sourceCashAccount, sourceAccounts, sourcePlaceholder);
-  renderOptionsWithPlaceholder(form.elements.account, state.investmentSettings.assetHoldingAccounts, "Set asset holding accounts in Settings");
+  renderOptionsWithPlaceholder(form.elements.sourceCashAccount, sourceAccounts, sourcePlaceholder, lastUsedInvestmentSourceAccount(sourceCashGroup));
+  renderOptionsWithPlaceholder(form.elements.account, state.investmentSettings.assetHoldingAccounts, "Set asset holding accounts in Settings", lastUsedHoldingAccount());
   syncSelectedInvestmentAsset();
 }
 
 function renderOpeningHoldingDropdowns() {
   const form = document.getElementById("openingHoldingForm");
   renderAssetOptions(form.elements.ticker, state.investmentSettings.assets, "Set investment assets in Settings");
-  renderOptionsWithPlaceholder(form.elements.account, state.investmentSettings.assetHoldingAccounts, "Set asset holding accounts in Settings");
+  renderOptionsWithPlaceholder(form.elements.account, state.investmentSettings.assetHoldingAccounts, "Set asset holding accounts in Settings", lastUsedHoldingAccount());
   syncSelectedOpeningHoldingAsset();
 }
 
@@ -2501,7 +3011,7 @@ function renderMovementDropdowns() {
   const placeholder = cashAccountPlaceholder(group);
 
   form.elements.accountGroup.value = group;
-  renderOptionsWithPlaceholder(form.elements.account, accounts, placeholder);
+  renderOptionsWithPlaceholder(form.elements.account, accounts, placeholder, lastUsedOpeningAccount(group));
 }
 
 function renderTransferDropdowns() {
@@ -2511,7 +3021,7 @@ function renderTransferDropdowns() {
 
   form.elements.fromAccountGroup.value = fromGroup;
   form.elements.toAccountGroup.value = toGroup;
-  renderOptionsWithPlaceholder(form.elements.fromAccount, cashAccountsForGroup(fromGroup), cashAccountPlaceholder(fromGroup));
+  renderOptionsWithPlaceholder(form.elements.fromAccount, cashAccountsForGroup(fromGroup), cashAccountPlaceholder(fromGroup), lastUsedTransferSourceAccount(fromGroup));
   renderOptionsWithPlaceholder(form.elements.toAccount, cashAccountsForGroup(toGroup), cashAccountPlaceholder(toGroup));
 }
 
@@ -2521,7 +3031,7 @@ function renderLoanDropdowns() {
   const activeLoans = state.loanSettings.loans.filter((loan) => loan.active);
   renderLoanOptions(paymentForm.elements.loanId, activeLoans, "Set up an active loan in Settings");
   renderLoanOptions(initialForm.elements.loanId, activeLoans, "Set up an active loan in Settings");
-  renderOptionsWithPlaceholder(paymentForm.elements.cashAccount, state.cashSettings.accounts, "Set cash accounts in Settings");
+  renderOptionsWithPlaceholder(paymentForm.elements.cashAccount, state.cashSettings.accounts, "Set cash accounts in Settings", lastUsedPaymentCashAccount());
   renderOptionsWithPlaceholder(initialForm.elements.cashAccount, state.cashSettings.accounts, "Set cash accounts in Settings");
   syncInitialLoanCurrency();
 }
@@ -2630,7 +3140,11 @@ function renderLoanPage() {
   document.getElementById("loanEstimatedNextPayment").textContent = formatMoney(nextPayment);
   const summary = document.getElementById("loanSummaryList");
   if (state.loanSettings.loans.length === 0) {
-    summary.innerHTML = '<div class="history-empty">No loans configured. Add one in Settings.</div>';
+    summary.innerHTML = guidedEmptyMarkup({
+      title: "No loans configured",
+      body: "Add a loan only if you need to track remaining principal and payments.",
+      actions: [{ label: "Set up loans", tab: "settings" }],
+    });
   } else {
     summary.innerHTML = state.loanSettings.loans.map((loan) => {
       const balance = Number(balances[loan.id] || 0);
@@ -2653,7 +3167,11 @@ function renderLoanPage() {
 function renderLoanForecast(loan, startingBalance, forecastMode = "reduce_term", referencePayment = 0) {
   const element = document.getElementById("loanForecastList");
   if (!loan || !(startingBalance > 0)) {
-    element.innerHTML = '<div class="history-empty">Choose a funded loan to see its forecast.</div>';
+    element.innerHTML = guidedEmptyMarkup({
+      title: "No funded loan selected",
+      body: "Add an opening loan or disbursement to see an estimated payment forecast.",
+      actions: [{ label: "Add starting loan", tab: "initial" }],
+    });
     return;
   }
   let balance = startingBalance;
@@ -2709,7 +3227,7 @@ function renderOptions(select, values) {
   }
 }
 
-function renderOptionsWithPlaceholder(select, values, placeholder) {
+function renderOptionsWithPlaceholder(select, values, placeholder, fallbackValue = "") {
   const previousValue = select.value;
   const optionHtml = values
     .map((value) => `<option value="${escapeHtml(value)}">${escapeHtml(value)}</option>`)
@@ -2718,7 +3236,78 @@ function renderOptionsWithPlaceholder(select, values, placeholder) {
 
   if (values.includes(previousValue)) {
     select.value = previousValue;
+  } else if (values.includes(fallbackValue)) {
+    select.value = fallbackValue;
   }
+}
+
+function recentLocalTransactions() {
+  return allLocalTransactions()
+    .filter((entry) => !String(entry.id).startsWith("sheet:"))
+    .sort((a, b) => recentActivitySortKey(b).localeCompare(recentActivitySortKey(a)));
+}
+
+function lastUsedValue(valueForEntry, allowedValues) {
+  for (const entry of recentLocalTransactions()) {
+    const value = text(valueForEntry(entry));
+    if (value && allowedValues.includes(value)) return value;
+  }
+  return "";
+}
+
+function lastUsedCashTransactionAccount() {
+  return lastUsedValue(
+    (entry) => entry.table === SHEETS.cash && cashTransactionAccountGroup(entry) === "cash" ? entry.data.account : "",
+    state.cashSettings.accounts,
+  );
+}
+
+function lastUsedPaymentCashAccount() {
+  return lastUsedValue((entry) => {
+    if (entry.table === SHEETS.loan) return entry.data.cash_account;
+    if (entry.table === SHEETS.movement && entry.data.movement_type === "credit_card_payment") return entry.data.from_account;
+    return "";
+  }, state.cashSettings.accounts);
+}
+
+function lastUsedInvestmentSourceAccount(group) {
+  const allowed = group === "investment_cash"
+    ? state.investmentSettings.investmentCashAccounts
+    : state.cashSettings.accounts;
+  return lastUsedValue(
+    (entry) => entry.table === SHEETS.investment && investmentSourceCashGroup(entry) === group ? entry.data.source_cash_account : "",
+    allowed,
+  );
+}
+
+function lastUsedHoldingAccount() {
+  return lastUsedValue((entry) => {
+    if (entry.table === SHEETS.investment) return entry.data.destination_investment_account || entry.data.account;
+    if (entry.table === SHEETS.openingHolding) return entry.data.account;
+    return "";
+  }, state.investmentSettings.assetHoldingAccounts);
+}
+
+function lastUsedOpeningAccount(group) {
+  return lastUsedValue(
+    (entry) => entry.table === SHEETS.movement
+      && entry.data.movement_type === "opening_balance"
+      && normalizeCashAccountGroup(entry.data.account_group) === group
+      ? entry.data.account
+      : "",
+    cashAccountsForGroup(group),
+  );
+}
+
+function lastUsedTransferSourceAccount(group) {
+  return lastUsedValue(
+    (entry) => entry.table === SHEETS.movement
+      && entry.data.movement_type === "transfer"
+      && normalizeCashAccountGroup(entry.data.from_account_group) === group
+      ? entry.data.from_account
+      : "",
+    cashAccountsForGroup(group),
+  );
 }
 
 function renderAssetOptions(select, assets, placeholder) {
@@ -3812,12 +4401,56 @@ function resetFormDates() {
   });
 }
 
-function showToast(message, tone = "default") {
+function showDraftConfirmation(payload, validation, wasEdited) {
+  const issueCount = validation.errors.length;
+  const title = wasEdited
+    ? "Local draft updated"
+    : issueCount > 0
+      ? `Draft saved with ${issueCount} item${issueCount === 1 ? "" : "s"} to fix`
+      : "Draft saved in this browser";
+  const amount = Number(payload.summary?.amount || 0);
+  const detail = [
+    text(payload.summary?.label),
+    amount ? `${formatMoney(amount)} ${text(payload.summary?.currency)}` : "",
+  ].filter(Boolean).join(" · ");
+  const message = issueCount > 0
+    ? `${detail ? `${detail}. ` : ""}Review the draft before uploading.`
+    : `${detail ? `${detail}. ` : ""}${wasEdited ? "Changes remain local and have not been uploaded." : "Not uploaded yet."}`;
+  showStructuredToast({
+    title,
+    message,
+    tone: issueCount > 0 ? "warning" : "default",
+    duration: 7000,
+    actions: [
+      { label: issueCount > 0 ? "Review issues" : "Review draft", tab: "upload", dismiss: true },
+      { label: "Dismiss", dismiss: true },
+    ],
+  });
+}
+
+function showStructuredToast({ title, message = "", tone = "default", duration = 4200, actions = [] }) {
   const toast = document.getElementById("toast");
-  toast.textContent = message;
+  window.clearTimeout(toastTimer);
+  document.getElementById("toastTitle").textContent = title;
+  document.getElementById("toastMessage").textContent = message;
+  document.getElementById("toastActions").innerHTML = actions.map((action) => (
+    `<button class="toast-action"${action.tab ? ` data-open-tab="${escapeHtml(action.tab)}"` : ""}${action.dismiss ? " data-toast-dismiss" : ""} type="button">${escapeHtml(action.label)}</button>`
+  )).join("");
   toast.classList.toggle("warning", tone === "warning");
+  toast.setAttribute("aria-hidden", "false");
   toast.classList.add("show");
-  window.setTimeout(() => toast.classList.remove("show"), 3200);
+  toastTimer = window.setTimeout(hideToast, duration);
+}
+
+function showToast(message, tone = "default") {
+  showStructuredToast({ title: message, tone });
+}
+
+function hideToast() {
+  const toast = document.getElementById("toast");
+  window.clearTimeout(toastTimer);
+  toast.classList.remove("show");
+  toast.setAttribute("aria-hidden", "true");
 }
 
 function setInlineStatus(elementId, message, tone = "default") {
