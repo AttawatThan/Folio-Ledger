@@ -5,6 +5,7 @@
 - `assetTrackerPendingTransactions`: local draft transactions waiting for upload
 - `assetTrackerUploadedTransactions`: local uploaded history cache
 - `assetTrackerCashSettings`: cash category/account dropdown settings
+- `assetTrackerCreditCardSettings`: credit card catalog
 - `assetTrackerInvestmentSettings`: investment asset/account dropdown settings
 - `assetTrackerEndpoint`: Apps Script Web App URL for this browser
 - `assetTrackerWriteToken`: Apps Script write token for this browser
@@ -35,6 +36,23 @@ Cash transactions represent true income or expense in cash accounts.
 - Income increases cash balance.
 - Expense decreases cash balance.
 - Transfer is not stored here.
+- `account_group = cash` keeps the existing cash behavior.
+- `account_group = credit_card` is allowed only for expense: it increases card debt without reducing cash.
+- Credit card rows store a stable `credit_card_id` plus an account-name snapshot.
+
+## Credit Card Settings
+
+Each card has a stable ID, display name, issuer/bank, network, product type, credit limit, currency, optional last four digits, and active status. Full card numbers and CVV are never stored.
+
+Card transactions and payments must use the configured card currency. Refunds, statement cycles, due dates, and cross-currency payments are outside the current MVP.
+
+Installment credit-card expenses use:
+
+- `payment_mode = installment`
+- `installment_months`: integer from 2 to 120
+- `installment_monthly_amount`: rounded reference amount from full amount divided by months
+
+The full purchase amount increases expense and card debt on the transaction date. Installment fields are schedule metadata only; card payments reduce aggregate card debt and are not allocated to a specific plan.
 
 ## Account Movements
 
@@ -42,6 +60,8 @@ Cash transactions represent true income or expense in cash accounts.
 
 - `opening_balance`: starting cash/platform cash balance
 - `transfer`: internal movement between `Cash` and `Investment Cash`
+- `opening_credit_card_balance`: debt that existed before tracking began
+- `credit_card_payment`: decreases a cash account and the selected card debt by the same amount
 
 Account groups:
 
@@ -83,7 +103,10 @@ Dashboard source is local `pending + uploaded`.
 - `Cash Balance = accountBalances.cash total`
 - `Platform Cash Balance = accountBalances.investmentCash total`
 - `Investment Holdings at Cost = opening holding cost_basis + all investment buy total_amount`
-- `Net Asset Estimate = Cash Balance + Platform Cash Balance + Investment Holdings at Cost`
+- `Credit Card Outstanding = opening card debt + card expenses - card payments`
+- `Total Expense = cash expenses + card expenses`
+- `Actual Cash Outflow = cash expenses + card payments`
+- `Net Asset Estimate = Cash Balance + Platform Cash Balance + Investment Holdings at Cost - Credit Card Outstanding`
 
 Holdings units are aggregated with 8-decimal fixed scaling to avoid floating-point display errors for assets like BTC.
 
@@ -97,3 +120,7 @@ When changing schema, update all of these:
 - `normalizeSheetData` and `transactionFromSheetRow` in `app.js`
 - validation branch in `validateTransaction`
 - README/docs if user-facing
+
+For existing tabs, new `SHEET_HEADERS` fields must be appended after the existing header order. `ensureSheet` appends missing columns to the physical Sheet, so inserting a new field in the middle of the array would misalign future appended rows.
+
+Legacy local transactions that reference the cash account exactly named `Credit Card` are deleted during startup migration, and that name is removed from cash settings. This includes cash rows, cash-funded investment buys, opening balances, transfers, and card-payment cash sources. Matching legacy Google Sheet rows remain append-only but are filtered during remote load.

@@ -1,5 +1,6 @@
 const STORAGE_KEYS = {
   cashSettings: "assetTrackerCashSettings",
+  creditCardSettings: "assetTrackerCreditCardSettings",
   endpoint: "assetTrackerEndpoint",
   investmentSettings: "assetTrackerInvestmentSettings",
   legacyEntries: "assetTrackerRecentEntries",
@@ -11,7 +12,11 @@ const STORAGE_KEYS = {
 const DEFAULT_CASH_SETTINGS = {
   incomeCategories: ["Salary", "Bonus", "Interest", "Dividend", "Other Income"],
   expenseCategories: ["Food", "Transport", "Shopping", "Housing", "Utilities", "Health", "Travel", "Other Expense"],
-  accounts: ["Cash", "Bank", "Credit Card", "Wallet"],
+  accounts: ["Cash", "Bank", "Wallet"],
+};
+
+const DEFAULT_CREDIT_CARD_SETTINGS = {
+  cards: [],
 };
 
 const DEFAULT_INVESTMENT_SETTINGS = {
@@ -24,6 +29,7 @@ const UNIT_DECIMAL_PLACES = 8;
 
 const SETTING_KEYS = {
   cash: "cash_dropdown_options",
+  creditCard: "credit_card_options",
   investment: "investment_dropdown_options",
 };
 
@@ -35,6 +41,8 @@ const SHEETS = {
 };
 
 const editState = {
+  cardOpening: null,
+  cardPayment: null,
   cash: null,
   investment: null,
   movement: null,
@@ -44,12 +52,15 @@ const editState = {
 
 const state = {
   cashSettings: readCashSettings(),
+  creditCardSettings: readCreditCardSettings(),
   endpoint: localStorage.getItem(STORAGE_KEYS.endpoint) || "",
   investmentSettings: readInvestmentSettings(),
   pending: readTransactions(STORAGE_KEYS.pending),
   uploaded: readTransactions(STORAGE_KEYS.uploaded),
   writeToken: localStorage.getItem(STORAGE_KEYS.writeToken) || "",
 };
+
+migrateLegacyCreditCardLocalData();
 
 let investmentAmountManuallyEdited = false;
 
@@ -69,6 +80,42 @@ document.getElementById("cashForm").addEventListener("submit", (event) => {
 
 document.querySelector('#cashForm select[name="type"]').addEventListener("change", () => {
   renderCashDropdowns();
+});
+
+document.querySelector('#cashForm select[name="accountGroup"]').addEventListener("change", () => {
+  renderCashDropdowns();
+});
+
+document.querySelector('#cashForm select[name="account"]').addEventListener("change", () => {
+  syncCashTransactionCurrency();
+});
+
+document.querySelector('#cashForm select[name="paymentMode"]').addEventListener("change", () => {
+  renderCashInstallmentFields();
+});
+
+document.querySelector('#cashForm input[name="installmentMonths"]').addEventListener("input", () => {
+  renderCashInstallmentAmount();
+});
+
+document.querySelector('#cashForm input[name="amount"]').addEventListener("input", () => {
+  renderCashInstallmentAmount();
+});
+
+document.getElementById("cardPaymentForm").addEventListener("submit", (event) => {
+  handleDraftSubmit(event, "cardPayment", buildCardPaymentPayload);
+});
+
+document.getElementById("cardOpeningForm").addEventListener("submit", (event) => {
+  handleDraftSubmit(event, "cardOpening", buildCardOpeningPayload);
+});
+
+document.querySelector('#cardPaymentForm select[name="creditCardId"]').addEventListener("change", () => {
+  syncCreditCardFormCurrency("cardPaymentForm");
+});
+
+document.querySelector('#cardOpeningForm select[name="creditCardId"]').addEventListener("change", () => {
+  syncCreditCardFormCurrency("cardOpeningForm");
 });
 
 document.getElementById("investmentForm").addEventListener("submit", (event) => {
@@ -141,6 +188,14 @@ document.getElementById("cancelTransferEditButton").addEventListener("click", ()
   cancelEdit("transfer");
 });
 
+document.getElementById("cancelCardPaymentEditButton").addEventListener("click", () => {
+  cancelEdit("cardPayment");
+});
+
+document.getElementById("cancelCardOpeningEditButton").addEventListener("click", () => {
+  cancelEdit("cardOpening");
+});
+
 document.getElementById("uploadButton").addEventListener("click", () => {
   uploadValidPendingTransactions();
 });
@@ -169,6 +224,10 @@ document.getElementById("addInvestmentAssetButton").addEventListener("click", ()
   appendInvestmentAssetRow();
 });
 
+document.getElementById("addCreditCardButton").addEventListener("click", () => {
+  appendCreditCardRow();
+});
+
 document.getElementById("clearPendingButton").addEventListener("click", () => {
   clearPendingDrafts();
 });
@@ -182,6 +241,7 @@ document.getElementById("clearLocalEntriesButton").addEventListener("click", () 
 });
 
 renderCashDropdowns();
+renderCreditCardDropdowns();
 renderInvestmentDropdowns();
 renderMovementDropdowns();
 renderOpeningHoldingDropdowns();
@@ -229,6 +289,7 @@ function handleDraftSubmit(event, kind, buildPayload) {
   form.reset();
   resetFormDates();
   renderCashDropdowns();
+  renderCreditCardDropdowns();
   renderInvestmentDropdowns();
   renderMovementDropdowns();
   renderOpeningHoldingDropdowns();
@@ -236,6 +297,8 @@ function handleDraftSubmit(event, kind, buildPayload) {
   investmentAmountManuallyEdited = false;
   renderInvestmentAmounts({ forceAmount: true });
   updateFormMode("cash");
+  updateFormMode("cardPayment");
+  updateFormMode("cardOpening");
   updateFormMode("investment");
   updateFormMode("movement");
   updateFormMode("openingHolding");
@@ -247,7 +310,14 @@ function buildCashPayload(formData) {
   const amount = toNumber(formData.get("amount"));
   const type = text(formData.get("type"));
   const category = text(formData.get("category"));
+  const requestedAccountGroup = text(formData.get("accountGroup"));
+  const accountGroup = type === "expense" && requestedAccountGroup === "credit_card" ? "credit_card" : "cash";
+  const selectedCard = accountGroup === "credit_card" ? findCreditCard(formData.get("account")) : null;
+  const account = selectedCard ? creditCardDisplayName(selectedCard) : text(formData.get("account"));
   const currency = text(formData.get("currency")).toUpperCase();
+  const paymentMode = accountGroup === "credit_card" && text(formData.get("paymentMode")) === "installment" ? "installment" : "one_time";
+  const installmentMonths = paymentMode === "installment" ? Math.trunc(toNumber(formData.get("installmentMonths"))) : 0;
+  const installmentMonthlyAmount = calculateInstallmentMonthlyAmount(amount, installmentMonths);
 
   return {
     table: SHEETS.cash,
@@ -261,14 +331,21 @@ function buildCashPayload(formData) {
       date: text(formData.get("date")),
       type,
       category,
-      account: text(formData.get("account")),
+      account_group: accountGroup,
+      account,
+      credit_card_id: selectedCard?.id || "",
+      payment_mode: paymentMode,
+      installment_months: installmentMonths,
+      installment_monthly_amount: installmentMonthlyAmount,
       amount,
       currency,
       note: text(formData.get("note")),
     },
     summary: {
       kind: type,
-      label: category,
+      label: accountGroup === "credit_card"
+        ? `${category} · ${account}${paymentMode === "installment" ? ` · ${installmentMonths} installments` : ""}`
+        : category,
       amount,
       currency,
     },
@@ -435,6 +512,79 @@ function buildTransferPayload(formData) {
   };
 }
 
+function buildCardPaymentPayload(formData) {
+  const card = findCreditCard(formData.get("creditCardId"));
+  const amount = toNumber(formData.get("amount"));
+  const currency = text(formData.get("currency")).toUpperCase();
+  const cashAccount = text(formData.get("cashAccount"));
+
+  return {
+    table: SHEETS.movement,
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    status: "pending",
+    data: {
+      movement_id: crypto.randomUUID(),
+      created_at: new Date().toISOString(),
+      date: text(formData.get("date")),
+      movement_type: "credit_card_payment",
+      account_group: "",
+      account: "",
+      from_account_group: "cash",
+      from_account: cashAccount,
+      to_account_group: "credit_card",
+      to_account: card ? creditCardDisplayName(card) : "",
+      credit_card_id: card?.id || text(formData.get("creditCardId")),
+      amount,
+      currency,
+      note: text(formData.get("note")),
+    },
+    summary: {
+      kind: "credit_card_payment",
+      label: `${cashAccount} -> ${card ? creditCardDisplayName(card) : "Credit Card"}`,
+      amount,
+      currency,
+    },
+  };
+}
+
+function buildCardOpeningPayload(formData) {
+  const card = findCreditCard(formData.get("creditCardId"));
+  const amount = toNumber(formData.get("amount"));
+  const currency = text(formData.get("currency")).toUpperCase();
+
+  return {
+    table: SHEETS.movement,
+    id: crypto.randomUUID(),
+    createdAt: new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
+    status: "pending",
+    data: {
+      movement_id: crypto.randomUUID(),
+      created_at: new Date().toISOString(),
+      date: text(formData.get("date")),
+      movement_type: "opening_credit_card_balance",
+      account_group: "credit_card",
+      account: card ? creditCardDisplayName(card) : "",
+      from_account_group: "",
+      from_account: "",
+      to_account_group: "",
+      to_account: "",
+      credit_card_id: card?.id || text(formData.get("creditCardId")),
+      amount,
+      currency,
+      note: text(formData.get("note")),
+    },
+    summary: {
+      kind: "opening_credit_card_balance",
+      label: `Opening debt: ${card ? creditCardDisplayName(card) : "Credit Card"}`,
+      amount,
+      currency,
+    },
+  };
+}
+
 async function uploadValidPendingTransactions() {
   const validEntries = state.pending.filter((entry) => validateTransaction(entry).valid);
   setInlineStatus("uploadStatus", "Preparing upload...");
@@ -521,7 +671,7 @@ async function loadUploadedTransactionsFromSheet() {
       ...remoteRows.investment.map((data) => transactionFromSheetRow(SHEETS.investment, data)),
       ...remoteRows.movement.map((data) => transactionFromSheetRow(SHEETS.movement, data)),
       ...remoteRows.openingHolding.map((data) => transactionFromSheetRow(SHEETS.openingHolding, data)),
-    ];
+    ].filter((entry) => !isLegacyCreditCardTransaction(entry));
 
     state.uploaded = mergeTransactionsByRemoteId(state.uploaded, uploaded);
     persistTransactions();
@@ -536,6 +686,7 @@ async function loadUploadedTransactionsFromSheet() {
 async function backupSettings() {
   await Promise.all([
     upsertRemoteSetting(SETTING_KEYS.cash, state.cashSettings),
+    upsertRemoteSetting(SETTING_KEYS.creditCard, state.creditCardSettings),
     upsertRemoteSetting(SETTING_KEYS.investment, state.investmentSettings),
   ]);
 }
@@ -586,6 +737,16 @@ function editPendingTransaction(id) {
       editState.transfer = id;
       showTab("transfer");
       updateFormMode("transfer");
+    } else if (entry.data.movement_type === "credit_card_payment") {
+      fillCardPaymentForm(entry);
+      editState.cardPayment = id;
+      showTab("credit-card");
+      updateFormMode("cardPayment");
+    } else if (entry.data.movement_type === "opening_credit_card_balance") {
+      fillCardOpeningForm(entry);
+      editState.cardOpening = id;
+      showTab("initial");
+      updateFormMode("cardOpening");
     } else {
       fillMovementForm(entry);
       editState.movement = id;
@@ -617,6 +778,8 @@ function deleteTransaction(id) {
     if (editState.movement === entry.id) cancelEdit("movement");
     if (editState.openingHolding === entry.id) cancelEdit("openingHolding");
     if (editState.transfer === entry.id) cancelEdit("transfer");
+    if (editState.cardPayment === entry.id) cancelEdit("cardPayment");
+    if (editState.cardOpening === entry.id) cancelEdit("cardOpening");
   }
 
   if (uploadedIndex >= 0) {
@@ -632,9 +795,34 @@ function fillCashForm(entry) {
   const form = document.getElementById("cashForm");
   form.elements.date.value = entry.data.date;
   form.elements.type.value = entry.data.type;
+  form.elements.accountGroup.value = cashTransactionAccountGroup(entry);
   renderCashDropdowns();
   form.elements.category.value = entry.data.category;
-  form.elements.account.value = entry.data.account;
+  form.elements.account.value = entry.data.credit_card_id || entry.data.account;
+  form.elements.paymentMode.value = normalizePaymentMode(entry.data.payment_mode);
+  form.elements.installmentMonths.value = Number(entry.data.installment_months || 0) || "";
+  form.elements.amount.value = entry.data.amount;
+  form.elements.currency.value = entry.data.currency;
+  form.elements.note.value = entry.data.note;
+  renderCashInstallmentFields();
+}
+
+function fillCardPaymentForm(entry) {
+  const form = document.getElementById("cardPaymentForm");
+  form.elements.date.value = entry.data.date;
+  renderCreditCardDropdowns();
+  form.elements.cashAccount.value = entry.data.from_account;
+  form.elements.creditCardId.value = entry.data.credit_card_id;
+  form.elements.amount.value = entry.data.amount;
+  form.elements.currency.value = entry.data.currency;
+  form.elements.note.value = entry.data.note;
+}
+
+function fillCardOpeningForm(entry) {
+  const form = document.getElementById("cardOpeningForm");
+  form.elements.date.value = entry.data.date;
+  renderCreditCardDropdowns();
+  form.elements.creditCardId.value = entry.data.credit_card_id;
   form.elements.amount.value = entry.data.amount;
   form.elements.currency.value = entry.data.currency;
   form.elements.note.value = entry.data.note;
@@ -712,6 +900,7 @@ function cancelEdit(kind) {
   form.reset();
   resetFormDates();
   renderCashDropdowns();
+  renderCreditCardDropdowns();
   renderInvestmentDropdowns();
   renderMovementDropdowns();
   renderOpeningHoldingDropdowns();
@@ -732,6 +921,22 @@ function updateFormMode(kind) {
       saveButtonId: "saveCashButton",
       saveText: "Save Pending Cash",
       updateText: "Update Pending Cash",
+    },
+    cardPayment: {
+      cancelButtonId: "cancelCardPaymentEditButton",
+      editText: "Editing pending credit card payment",
+      idleText: "Paying a card reduces cash and card debt without adding another expense",
+      saveButtonId: "saveCardPaymentButton",
+      saveText: "Save Pending Card Payment",
+      updateText: "Update Pending Card Payment",
+    },
+    cardOpening: {
+      cancelButtonId: "cancelCardOpeningEditButton",
+      editText: "Editing pending opening credit card balance",
+      idleText: "Record debt that existed before tracking began",
+      saveButtonId: "saveCardOpeningButton",
+      saveText: "Save Opening Card Balance",
+      updateText: "Update Opening Card Balance",
     },
     investment: {
       cancelButtonId: "cancelInvestmentEditButton",
@@ -777,6 +982,23 @@ function validateTransaction(entry) {
 
   if (entry.table === SHEETS.cash) {
     requireFields(entry.data, ["transaction_id", "created_at", "date", "type", "category", "account", "currency"], errors);
+    const accountGroup = cashTransactionAccountGroup(entry);
+    if (accountGroup === "credit_card") {
+      if (entry.data.type !== "expense") errors.push("Credit cards can only be used for expense transactions");
+      validateCreditCardReference(entry.data.credit_card_id, entry.data.currency, "Credit card", errors);
+      const paymentMode = normalizePaymentMode(entry.data.payment_mode);
+      if (paymentMode === "installment") {
+        const months = Number(entry.data.installment_months);
+        if (!Number.isInteger(months) || months < 2 || months > 120) errors.push("Installment months must be an integer from 2 to 120");
+        if (!(Number(entry.data.installment_monthly_amount) > 0)) errors.push("Estimated installment amount must be greater than 0");
+        const expectedMonthlyAmount = calculateInstallmentMonthlyAmount(Number(entry.data.amount), months);
+        if (Math.abs(Number(entry.data.installment_monthly_amount) - expectedMonthlyAmount) > 0.005) {
+          errors.push("Estimated installment amount does not match amount divided by months");
+        }
+      }
+    } else if (!state.cashSettings.accounts.includes(entry.data.account)) {
+      errors.push("Cash account must be set in Cash Settings");
+    }
     if (!(Number(entry.data.amount) > 0)) errors.push("Amount must be greater than 0");
   } else if (entry.table === SHEETS.investment) {
     requireFields(entry.data, [
@@ -827,6 +1049,13 @@ function validateTransaction(entry) {
       ) {
         errors.push("From and To account cannot be the same");
       }
+    } else if (entry.data.movement_type === "credit_card_payment") {
+      requireFields(entry.data, ["from_account", "to_account", "credit_card_id"], errors);
+      validateCashAccountReference("cash", entry.data.from_account, "Payment account", errors);
+      validateCreditCardReference(entry.data.credit_card_id, entry.data.currency, "Credit card", errors);
+    } else if (entry.data.movement_type === "opening_credit_card_balance") {
+      requireFields(entry.data, ["account", "credit_card_id"], errors);
+      validateCreditCardReference(entry.data.credit_card_id, entry.data.currency, "Credit card", errors);
     } else {
       errors.push("Movement type is invalid");
     }
@@ -849,6 +1078,16 @@ function validateTransaction(entry) {
     errors,
     valid: errors.length === 0,
   };
+}
+
+function validateCreditCardReference(cardId, currency, label, errors) {
+  const card = findCreditCard(cardId);
+  if (!card) {
+    errors.push(`${label} must be set in Credit Card Settings`);
+    return;
+  }
+  if (!card.active) errors.push(`${label} is inactive`);
+  if (text(currency).toUpperCase() !== card.currency) errors.push(`${label} currency must be ${card.currency}`);
 }
 
 function requireFields(data, fields, errors) {
@@ -886,16 +1125,20 @@ function saveSettings() {
     investmentCashAccounts: linesFromTextarea("investmentCashAccountsInput"),
     assetHoldingAccounts: linesFromTextarea("assetHoldingAccountsInput"),
   });
+  const creditCardSettings = normalizeCreditCardSettings({ cards: creditCardsFromRows() });
 
   state.endpoint = endpoint;
   state.writeToken = writeToken;
   state.cashSettings = cashSettings;
+  state.creditCardSettings = creditCardSettings;
   state.investmentSettings = investmentSettings;
   localStorage.setItem(STORAGE_KEYS.endpoint, endpoint);
   localStorage.setItem(STORAGE_KEYS.writeToken, writeToken);
   localStorage.setItem(STORAGE_KEYS.cashSettings, JSON.stringify(cashSettings));
+  localStorage.setItem(STORAGE_KEYS.creditCardSettings, JSON.stringify(creditCardSettings));
   localStorage.setItem(STORAGE_KEYS.investmentSettings, JSON.stringify(investmentSettings));
   renderCashDropdowns();
+  renderCreditCardDropdowns();
   renderInvestmentDropdowns();
   renderMovementDropdowns();
   renderOpeningHoldingDropdowns();
@@ -943,10 +1186,13 @@ function resetDropdownSettings() {
   if (!window.confirm("Reset dropdown settings to defaults? Transactions and Google Sheet connection will stay unchanged.")) return;
 
   state.cashSettings = normalizeCashSettings({});
+  state.creditCardSettings = normalizeCreditCardSettings({});
   state.investmentSettings = normalizeInvestmentSettings({});
   localStorage.setItem(STORAGE_KEYS.cashSettings, JSON.stringify(state.cashSettings));
+  localStorage.setItem(STORAGE_KEYS.creditCardSettings, JSON.stringify(state.creditCardSettings));
   localStorage.setItem(STORAGE_KEYS.investmentSettings, JSON.stringify(state.investmentSettings));
   renderCashDropdowns();
+  renderCreditCardDropdowns();
   renderInvestmentDropdowns();
   renderMovementDropdowns();
   renderOpeningHoldingDropdowns();
@@ -974,8 +1220,11 @@ function clearAllLocalData() {
   state.pending = [];
   state.uploaded = [];
   state.cashSettings = normalizeCashSettings({});
+  state.creditCardSettings = normalizeCreditCardSettings({});
   state.investmentSettings = normalizeInvestmentSettings({});
   editState.cash = null;
+  editState.cardPayment = null;
+  editState.cardOpening = null;
   editState.investment = null;
   editState.movement = null;
   editState.openingHolding = null;
@@ -990,6 +1239,8 @@ function clearPendingDrafts() {
   if (!window.confirm("Clear pending drafts from this browser? Google Sheet data will not be deleted.")) return;
   state.pending = [];
   editState.cash = null;
+  editState.cardPayment = null;
+  editState.cardOpening = null;
   editState.investment = null;
   editState.movement = null;
   editState.openingHolding = null;
@@ -1015,6 +1266,8 @@ function clearPendingAndHistory() {
   state.pending = [];
   state.uploaded = [];
   editState.cash = null;
+  editState.cardPayment = null;
+  editState.cardOpening = null;
   editState.investment = null;
   editState.movement = null;
   editState.openingHolding = null;
@@ -1027,12 +1280,15 @@ function clearPendingAndHistory() {
 
 function resetLocalForms() {
   document.getElementById("cashForm").reset();
+  document.getElementById("cardPaymentForm").reset();
+  document.getElementById("cardOpeningForm").reset();
   document.getElementById("investmentForm").reset();
   document.getElementById("movementForm").reset();
   document.getElementById("openingHoldingForm").reset();
   document.getElementById("transferForm").reset();
   resetFormDates();
   renderCashDropdowns();
+  renderCreditCardDropdowns();
   renderInvestmentDropdowns();
   renderMovementDropdowns();
   renderOpeningHoldingDropdowns();
@@ -1040,6 +1296,8 @@ function resetLocalForms() {
   investmentAmountManuallyEdited = false;
   renderInvestmentAmounts({ forceAmount: true });
   updateFormMode("cash");
+  updateFormMode("cardPayment");
+  updateFormMode("cardOpening");
   updateFormMode("investment");
   updateFormMode("movement");
   updateFormMode("openingHolding");
@@ -1048,6 +1306,7 @@ function resetLocalForms() {
 
 function render() {
   renderDashboard();
+  renderCreditCardPage();
   renderSummary();
   renderUploadList();
   renderHistory();
@@ -1056,6 +1315,7 @@ function render() {
 function renderDashboard() {
   const entries = allLocalTransactions();
   const balances = accountBalances(entries);
+  const cardBalances = creditCardBalances(entries);
   const openingCash = openingCashTotal(entries);
   const openingInvestmentCash = openingInvestmentCashTotal(entries);
   const openingInvestmentCostBasis = entries.reduce((total, entry) => total + openingHoldingCostBasis(entry), 0);
@@ -1064,23 +1324,34 @@ function renderDashboard() {
       if (entry.table !== SHEETS.cash) return next;
       const amount = Number(entry.data.amount || 0);
       if (entry.data.type === "income") next.income += amount;
-      if (entry.data.type === "expense") next.expense += amount;
+      if (entry.data.type === "expense") {
+        next.expense += amount;
+        if (cashTransactionAccountGroup(entry) === "cash") next.cashOutflow += amount;
+      }
       return next;
     },
-    { income: 0, expense: 0 },
+    { income: 0, expense: 0, cashOutflow: 0 },
   );
+  const cardPayments = entries.reduce((total, entry) => (
+    entry.table === SHEETS.movement && entry.data.movement_type === "credit_card_payment"
+      ? total + Number(entry.data.amount || 0)
+      : total
+  ), 0);
+  const cardOutstanding = sumGroupValues(cardBalances);
   const investmentBuyCost = entries.reduce((total, entry) => total + investmentBuyAmount(entry), 0);
   const investmentBuyCostFromCash = entries.reduce((total, entry) => total + investmentBuyAmountFromSource(entry, "cash"), 0);
   const investmentBuyCostFromInvestmentCash = entries.reduce((total, entry) => total + investmentBuyAmountFromSource(entry, "investment_cash"), 0);
   const endingInvestmentCostBasis = openingInvestmentCostBasis + investmentBuyCost;
   const endingCash = sumGroupValues(balances.cash);
   const endingInvestmentCash = sumGroupValues(balances.investmentCash);
-  const netAssetEstimate = endingCash + endingInvestmentCash + endingInvestmentCostBasis;
+  const netAssetEstimate = endingCash + endingInvestmentCash + endingInvestmentCostBasis - cardOutstanding;
 
   document.getElementById("dashboardOpeningCash").textContent = formatMoney(openingCash);
   document.getElementById("dashboardOpeningInvestmentCash").textContent = formatMoney(openingInvestmentCash);
   document.getElementById("dashboardIncome").textContent = formatMoney(cashTotals.income);
   document.getElementById("dashboardExpense").textContent = formatMoney(cashTotals.expense);
+  document.getElementById("dashboardCashOutflow").textContent = formatMoney(cashTotals.cashOutflow + cardPayments);
+  document.getElementById("dashboardCreditCardOutstanding").textContent = formatMoney(cardOutstanding);
   document.getElementById("dashboardInvestmentBuyFromCash").textContent = formatMoney(investmentBuyCostFromCash);
   document.getElementById("dashboardInvestmentBuyFromInvestmentCash").textContent = formatMoney(investmentBuyCostFromInvestmentCash);
   document.getElementById("dashboardInvestmentBuyTotal").textContent = formatMoney(investmentBuyCost);
@@ -1094,6 +1365,7 @@ function renderDashboard() {
 
   renderMetricList("cashBalanceList", balances.cash, "No cash balances yet.");
   renderMetricList("investmentCashBalanceList", balances.investmentCash, "No investment cash balances yet.");
+  renderCreditCardBalanceList("creditCardBalanceList", cardBalances);
   renderMetricList("assetTypeSummaryList", groupInvestments(entries, "asset_type"));
   renderMetricList("investmentAccountSummaryList", groupInvestments(entries, "destination_investment_account"));
   renderHoldingsList(entries);
@@ -1168,8 +1440,14 @@ function accountBalances(entries) {
 
       if (entry.table === SHEETS.cash) {
         const amount = Number(entry.data.amount || 0);
-        if (entry.data.type === "income") addToGroup(balances.cash, entry.data.account, amount);
-        if (entry.data.type === "expense") addToGroup(balances.cash, entry.data.account, -amount);
+        if (cashTransactionAccountGroup(entry) === "cash") {
+          if (entry.data.type === "income") addToGroup(balances.cash, entry.data.account, amount);
+          if (entry.data.type === "expense") addToGroup(balances.cash, entry.data.account, -amount);
+        }
+      }
+
+      if (entry.table === SHEETS.movement && entry.data.movement_type === "credit_card_payment") {
+        addToGroup(balances.cash, entry.data.from_account || "Unassigned", -Number(entry.data.amount || 0));
       }
 
       if (entry.table === SHEETS.investment && entry.data.action === "buy") {
@@ -1183,6 +1461,71 @@ function accountBalances(entries) {
     },
     { cash: {}, investmentCash: {} },
   );
+}
+
+function cashTransactionAccountGroup(entry) {
+  return text(entry?.data?.account_group) === "credit_card" ? "credit_card" : "cash";
+}
+
+function creditCardBalances(entries) {
+  return entries.reduce((balances, entry) => {
+    if (entry.table === SHEETS.cash && entry.data.type === "expense" && cashTransactionAccountGroup(entry) === "credit_card") {
+      addToGroup(balances, entry.data.credit_card_id || "Unassigned", Number(entry.data.amount || 0));
+    }
+    if (entry.table === SHEETS.movement && entry.data.movement_type === "opening_credit_card_balance") {
+      addToGroup(balances, entry.data.credit_card_id || "Unassigned", Number(entry.data.amount || 0));
+    }
+    if (entry.table === SHEETS.movement && entry.data.movement_type === "credit_card_payment") {
+      addToGroup(balances, entry.data.credit_card_id || "Unassigned", -Number(entry.data.amount || 0));
+    }
+    return balances;
+  }, {});
+}
+
+function renderCreditCardPage() {
+  const balances = creditCardBalances(allLocalTransactions());
+  const totalOutstanding = sumGroupValues(balances);
+  const totalLimit = state.creditCardSettings.cards.reduce((total, card) => total + Number(card.creditLimit || 0), 0);
+  document.getElementById("creditCardTotalOutstanding").textContent = formatMoney(totalOutstanding);
+  document.getElementById("creditCardTotalAvailable").textContent = formatMoney(totalLimit - totalOutstanding);
+  renderCreditCardBalanceList("creditCardPageList", balances, true);
+  renderCreditCardInstallments(allLocalTransactions());
+}
+
+function renderCreditCardInstallments(entries) {
+  const element = document.getElementById("creditCardInstallmentList");
+  const installments = entries.filter((entry) => entry.table === SHEETS.cash
+    && entry.data.type === "expense"
+    && cashTransactionAccountGroup(entry) === "credit_card"
+    && normalizePaymentMode(entry.data.payment_mode) === "installment");
+  if (installments.length === 0) {
+    element.innerHTML = '<div class="history-empty">No installment purchases.</div>';
+    return;
+  }
+  element.innerHTML = installments.map((entry) => `
+    <article class="history-row">
+      <small>${escapeHtml(entry.data.date)}<br>${escapeHtml(entry.data.account)}</small>
+      <div><strong>${escapeHtml(entry.data.category)}</strong><br><small>${Number(entry.data.installment_months)} months × ${formatMoney(entry.data.installment_monthly_amount)} ${escapeHtml(entry.data.currency)} estimated</small></div>
+      <strong>${formatMoney(entry.data.amount)} ${escapeHtml(entry.data.currency)}</strong>
+    </article>
+  `).join("");
+}
+
+function renderCreditCardBalanceList(elementId, balances, includeLimit = false) {
+  const element = document.getElementById(elementId);
+  const cards = state.creditCardSettings.cards;
+  if (cards.length === 0) {
+    element.innerHTML = '<div class="history-empty">No credit cards configured.</div>';
+    return;
+  }
+  element.innerHTML = cards.map((card) => {
+    const outstanding = Number(balances[card.id] || 0);
+    const available = Number(card.creditLimit || 0) - outstanding;
+    const detail = includeLimit
+      ? `${escapeHtml(card.issuer)} / ${escapeHtml(card.network)} / ${escapeHtml(card.productType)}<br>Limit ${formatMoney(card.creditLimit)} · Available ${formatMoney(available)} ${escapeHtml(card.currency)}${card.active ? "" : " · Inactive"}`
+      : `${escapeHtml(card.issuer)} · Available ${formatMoney(available)} ${escapeHtml(card.currency)}`;
+    return `<div class="metric-row"><span>${escapeHtml(creditCardDisplayName(card))}<br><small>${detail}</small></span><strong>${formatMoney(outstanding)} ${escapeHtml(card.currency)}</strong></div>`;
+  }).join("");
 }
 
 function balanceGroupForCashGroup(balances, group) {
@@ -1374,6 +1717,10 @@ function renderTransactionRow(entry, options) {
 function renderCashDropdowns() {
   const cashForm = document.getElementById("cashForm");
   const type = cashForm.elements.type.value;
+  const accountGroupSelect = cashForm.elements.accountGroup;
+  if (type !== "expense") accountGroupSelect.value = "cash";
+  accountGroupSelect.querySelector('option[value="credit_card"]').disabled = type !== "expense";
+  const accountGroup = accountGroupSelect.value === "credit_card" ? "credit_card" : "cash";
   const categorySelect = cashForm.elements.category;
   const accountSelect = cashForm.elements.account;
   const categories = type === "expense"
@@ -1381,7 +1728,78 @@ function renderCashDropdowns() {
     : state.cashSettings.incomeCategories;
 
   renderOptions(categorySelect, categories);
-  renderOptions(accountSelect, state.cashSettings.accounts);
+  if (accountGroup === "credit_card") {
+    renderCreditCardOptions(accountSelect, true);
+  } else {
+    renderOptionsWithPlaceholder(accountSelect, state.cashSettings.accounts, "Set cash accounts in Settings");
+  }
+  syncCashTransactionCurrency();
+  renderCashInstallmentFields();
+}
+
+function renderCashInstallmentFields() {
+  const form = document.getElementById("cashForm");
+  const isCreditCard = form.elements.type.value === "expense" && form.elements.accountGroup.value === "credit_card";
+  const isInstallment = isCreditCard && form.elements.paymentMode.value === "installment";
+  document.getElementById("cashPaymentModeField").classList.toggle("hidden", !isCreditCard);
+  document.getElementById("cashInstallmentMonthsField").classList.toggle("hidden", !isInstallment);
+  document.getElementById("cashInstallmentAmountField").classList.toggle("hidden", !isInstallment);
+  form.elements.paymentMode.disabled = !isCreditCard;
+  form.elements.installmentMonths.disabled = !isInstallment;
+  form.elements.installmentMonths.required = isInstallment;
+  if (!isCreditCard) form.elements.paymentMode.value = "one_time";
+  if (!isInstallment) form.elements.installmentMonths.value = "";
+  renderCashInstallmentAmount();
+}
+
+function renderCashInstallmentAmount() {
+  const form = document.getElementById("cashForm");
+  const monthlyAmount = calculateInstallmentMonthlyAmount(
+    toNumber(form.elements.amount.value),
+    Math.trunc(toNumber(form.elements.installmentMonths.value)),
+  );
+  document.getElementById("cashInstallmentMonthlyAmount").value = formatMoney(monthlyAmount);
+}
+
+function calculateInstallmentMonthlyAmount(amount, months) {
+  if (!(Number(amount) > 0) || !Number.isInteger(Number(months)) || Number(months) < 2) return 0;
+  return Number((Number(amount) / Number(months)).toFixed(2));
+}
+
+function normalizePaymentMode(value) {
+  return text(value) === "installment" ? "installment" : "one_time";
+}
+
+function renderCreditCardDropdowns() {
+  const paymentForm = document.getElementById("cardPaymentForm");
+  const openingForm = document.getElementById("cardOpeningForm");
+  renderOptionsWithPlaceholder(paymentForm.elements.cashAccount, state.cashSettings.accounts, "Set cash accounts in Settings");
+  renderCreditCardOptions(paymentForm.elements.creditCardId, true);
+  renderCreditCardOptions(openingForm.elements.creditCardId, true);
+  syncCreditCardFormCurrency("cardPaymentForm");
+  syncCreditCardFormCurrency("cardOpeningForm");
+}
+
+function syncCreditCardFormCurrency(formId) {
+  const form = document.getElementById(formId);
+  const card = findCreditCard(form.elements.creditCardId.value);
+  if (card) form.elements.currency.value = card.currency;
+}
+
+function renderCreditCardOptions(select, activeOnly = false) {
+  const previousValue = select.value;
+  const cards = activeOnly ? state.creditCardSettings.cards.filter((card) => card.active) : state.creditCardSettings.cards;
+  select.innerHTML = `<option value="">Set credit cards in Settings</option>${cards.map((card) => (
+    `<option value="${escapeHtml(card.id)}">${escapeHtml(creditCardDisplayName(card))}</option>`
+  )).join("")}`;
+  if (cards.some((card) => card.id === previousValue)) select.value = previousValue;
+}
+
+function syncCashTransactionCurrency() {
+  const form = document.getElementById("cashForm");
+  if (form.elements.accountGroup.value !== "credit_card") return;
+  const card = findCreditCard(form.elements.account.value);
+  if (card) form.elements.currency.value = card.currency;
 }
 
 function renderInvestmentDropdowns() {
@@ -1509,9 +1927,49 @@ function renderSettingsInputs() {
   document.getElementById("incomeCategoriesInput").value = state.cashSettings.incomeCategories.join("\n");
   document.getElementById("expenseCategoriesInput").value = state.cashSettings.expenseCategories.join("\n");
   document.getElementById("cashAccountsInput").value = state.cashSettings.accounts.join("\n");
+  renderCreditCardRows(state.creditCardSettings.cards);
   renderInvestmentAssetRows(state.investmentSettings.assets);
   document.getElementById("investmentCashAccountsInput").value = state.investmentSettings.investmentCashAccounts.join("\n");
   document.getElementById("assetHoldingAccountsInput").value = state.investmentSettings.assetHoldingAccounts.join("\n");
+}
+
+function renderCreditCardRows(cards) {
+  const container = document.getElementById("creditCardRows");
+  const rows = cards.length > 0 ? cards : [emptyCreditCard()];
+  container.innerHTML = rows.map((card) => `
+    <div class="credit-card-row" data-card-id="${escapeHtml(card.id)}">
+      <label>Name<input data-card-field="name" type="text" value="${escapeHtml(card.name)}" placeholder="KBank Platinum" /></label>
+      <label>Issuer / Bank<input data-card-field="issuer" type="text" value="${escapeHtml(card.issuer)}" placeholder="Kasikornbank" /></label>
+      <label>Network<input data-card-field="network" type="text" value="${escapeHtml(card.network)}" placeholder="Visa" /></label>
+      <label>Card Product / Type<input data-card-field="productType" type="text" value="${escapeHtml(card.productType)}" placeholder="Platinum" /></label>
+      <label>Credit Limit<input data-card-field="creditLimit" type="number" min="0" step="0.01" value="${escapeHtml(card.creditLimit)}" /></label>
+      <label>Currency<input data-card-field="currency" type="text" maxlength="8" value="${escapeHtml(card.currency)}" placeholder="THB" /></label>
+      <label>Last 4 digits<input data-card-field="last4" type="text" inputmode="numeric" maxlength="4" value="${escapeHtml(card.last4)}" placeholder="1234" /></label>
+      <label class="checkbox-label"><input data-card-field="active" type="checkbox" ${card.active ? "checked" : ""} /> Active</label>
+      <button class="danger-action compact-action" data-remove-card type="button">Remove Card</button>
+    </div>
+  `).join("");
+  container.querySelectorAll("[data-remove-card]").forEach((button) => {
+    button.addEventListener("click", () => {
+      const row = button.closest(".credit-card-row");
+      const cardName = text(row.querySelector('[data-card-field="name"]').value) || "this card";
+      const confirmed = window.confirm(
+        `Remove ${cardName} from Credit Card Settings? Existing transactions will not be deleted. If this card has history, consider marking it inactive instead.`,
+      );
+      if (!confirmed) return;
+      row.remove();
+      if (container.querySelectorAll(".credit-card-row").length === 0) appendCreditCardRow();
+      showToast("Card removed from the editor. Save Settings to apply.");
+    });
+  });
+}
+
+function appendCreditCardRow(card = emptyCreditCard()) {
+  renderCreditCardRows([...creditCardsFromRows(), card]);
+}
+
+function emptyCreditCard() {
+  return { id: crypto.randomUUID(), name: "", issuer: "", network: "", productType: "", creditLimit: "", currency: "THB", last4: "", active: true };
 }
 
 function renderInvestmentAssetRows(assets) {
@@ -1555,9 +2013,9 @@ function dataForGoogleSheet(payload) {
   if (payload.table === SHEETS.movement) {
     return {
       ...payload.data,
-      account_group: payload.data.movement_type === "opening_balance" ? normalizeCashAccountGroup(payload.data.account_group) : "",
-      from_account_group: payload.data.movement_type === "transfer" ? normalizeCashAccountGroup(payload.data.from_account_group) : "",
-      to_account_group: payload.data.movement_type === "transfer" ? normalizeCashAccountGroup(payload.data.to_account_group) : "",
+      account_group: ["opening_balance", "opening_credit_card_balance"].includes(payload.data.movement_type) ? text(payload.data.account_group) : "",
+      from_account_group: ["transfer", "credit_card_payment"].includes(payload.data.movement_type) ? text(payload.data.from_account_group) : "",
+      to_account_group: ["transfer", "credit_card_payment"].includes(payload.data.movement_type) ? text(payload.data.to_account_group) : "",
     };
   }
 
@@ -1586,15 +2044,22 @@ function readTransactions(key) {
 function syncSettingsFromSheet() {
   if (!state.endpoint) return;
 
-  getRemoteSettings([SETTING_KEYS.cash, SETTING_KEYS.investment])
+  getRemoteSettings([SETTING_KEYS.cash, SETTING_KEYS.creditCard, SETTING_KEYS.investment])
     .then((remoteSettings) => {
       let changed = false;
       const remoteCashSettings = remoteSettings[SETTING_KEYS.cash];
+      const remoteCreditCardSettings = remoteSettings[SETTING_KEYS.creditCard];
       const remoteInvestmentSettings = remoteSettings[SETTING_KEYS.investment];
 
       if (hasAnyListValue(remoteCashSettings)) {
         state.cashSettings = normalizeCashSettings(remoteCashSettings);
         localStorage.setItem(STORAGE_KEYS.cashSettings, JSON.stringify(state.cashSettings));
+        changed = true;
+      }
+
+      if (hasAnyListValue(remoteCreditCardSettings)) {
+        state.creditCardSettings = normalizeCreditCardSettings(remoteCreditCardSettings);
+        localStorage.setItem(STORAGE_KEYS.creditCardSettings, JSON.stringify(state.creditCardSettings));
         changed = true;
       }
 
@@ -1606,6 +2071,7 @@ function syncSettingsFromSheet() {
 
       if (changed) {
         renderCashDropdowns();
+        renderCreditCardDropdowns();
         renderInvestmentDropdowns();
         renderMovementDropdowns();
         renderOpeningHoldingDropdowns();
@@ -1767,8 +2233,46 @@ function normalizeCashSettings(settings) {
   return {
     incomeCategories: normalizeList(settings.incomeCategories, DEFAULT_CASH_SETTINGS.incomeCategories),
     expenseCategories: normalizeList(settings.expenseCategories, DEFAULT_CASH_SETTINGS.expenseCategories),
-    accounts: normalizeList(settings.accounts, DEFAULT_CASH_SETTINGS.accounts),
+    accounts: normalizeList(settings.accounts, DEFAULT_CASH_SETTINGS.accounts).filter((account) => account.toLowerCase() !== "credit card"),
   };
+}
+
+function readCreditCardSettings() {
+  try {
+    return normalizeCreditCardSettings(JSON.parse(localStorage.getItem(STORAGE_KEYS.creditCardSettings)) || {});
+  } catch {
+    return normalizeCreditCardSettings({});
+  }
+}
+
+function normalizeCreditCardSettings(settings) {
+  const seen = new Set();
+  const cards = Array.isArray(settings.cards) ? settings.cards : DEFAULT_CREDIT_CARD_SETTINGS.cards;
+  return {
+    cards: cards.map((card) => ({
+      id: text(card.id) || crypto.randomUUID(),
+      name: text(card.name),
+      issuer: text(card.issuer),
+      network: text(card.network),
+      productType: text(card.productType || card.product_type),
+      creditLimit: toNumber(card.creditLimit ?? card.credit_limit),
+      currency: text(card.currency || "THB").toUpperCase(),
+      last4: text(card.last4).replace(/\D/g, "").slice(-4),
+      active: card.active !== false,
+    })).filter((card) => {
+      if (!card.id || !card.name || !card.issuer || !card.network || !card.productType || !(card.creditLimit > 0) || !card.currency || seen.has(card.id)) return false;
+      seen.add(card.id);
+      return true;
+    }),
+  };
+}
+
+function migrateLegacyCreditCardLocalData() {
+  state.pending = state.pending.filter((entry) => !isLegacyCreditCardTransaction(entry));
+  state.uploaded = state.uploaded.filter((entry) => !isLegacyCreditCardTransaction(entry));
+  localStorage.setItem(STORAGE_KEYS.cashSettings, JSON.stringify(state.cashSettings));
+  localStorage.setItem(STORAGE_KEYS.creditCardSettings, JSON.stringify(state.creditCardSettings));
+  persistTransactions();
 }
 
 function readInvestmentSettings() {
@@ -1845,6 +2349,29 @@ function assetsFromRows() {
       type: text(row.querySelector('[data-asset-field="type"]').value),
     }))
     .filter((asset) => asset.code || asset.name || asset.type);
+}
+
+function creditCardsFromRows() {
+  return Array.from(document.querySelectorAll("#creditCardRows .credit-card-row")).map((row) => ({
+    id: text(row.dataset.cardId) || crypto.randomUUID(),
+    name: text(row.querySelector('[data-card-field="name"]').value),
+    issuer: text(row.querySelector('[data-card-field="issuer"]').value),
+    network: text(row.querySelector('[data-card-field="network"]').value),
+    productType: text(row.querySelector('[data-card-field="productType"]').value),
+    creditLimit: toNumber(row.querySelector('[data-card-field="creditLimit"]').value),
+    currency: text(row.querySelector('[data-card-field="currency"]').value).toUpperCase(),
+    last4: text(row.querySelector('[data-card-field="last4"]').value),
+    active: row.querySelector('[data-card-field="active"]').checked,
+  })).filter((card) => card.name || card.issuer || card.network || card.productType || card.creditLimit || card.last4);
+}
+
+function findCreditCard(id) {
+  const normalizedId = text(id);
+  return state.creditCardSettings.cards.find((card) => card.id === normalizedId);
+}
+
+function creditCardDisplayName(card) {
+  return card.last4 ? `${card.name} •••• ${card.last4}` : card.name;
 }
 
 function calculateInvestmentFormulaAmount(units, price, fee) {
@@ -1956,9 +2483,11 @@ function transactionFromSheetRow(table, data) {
       ? toNumber(data.cost_basis)
       : toNumber(data.total_amount);
   const currency = text(data.currency).toUpperCase();
-  const movementType = text(data.movement_type) === "transfer" ? "transfer" : "opening_balance";
+  const movementType = normalizeMovementType(data.movement_type);
   const label = isCash
-    ? text(data.category)
+    ? (text(data.account_group) === "credit_card"
+      ? `${text(data.category)} · ${text(data.account)}${normalizePaymentMode(data.payment_mode) === "installment" ? ` · ${toNumber(data.installment_months)} installments` : ""}`
+      : text(data.category))
     : isMovement
       ? movementSummaryLabel(data)
       : text(data.ticker || data.asset_name);
@@ -1981,11 +2510,15 @@ function transactionFromSheetRow(table, data) {
 }
 
 function movementSummaryLabel(data) {
-  if (text(data.movement_type) === "transfer") {
+  const movementType = normalizeMovementType(data.movement_type);
+  if (movementType === "transfer") {
     const fromGroup = normalizeCashAccountGroup(data.from_account_group);
     const toGroup = normalizeCashAccountGroup(data.to_account_group);
     return `${accountGroupLabel(fromGroup)}: ${text(data.from_account)} -> ${accountGroupLabel(toGroup)}: ${text(data.to_account)}`;
   }
+
+  if (movementType === "credit_card_payment") return `${text(data.from_account)} -> ${text(data.to_account)}`;
+  if (movementType === "opening_credit_card_balance") return `Opening debt: ${text(data.account)}`;
 
   return `${accountGroupLabel(text(data.account_group))}: ${text(data.account)}`;
 }
@@ -1998,7 +2531,12 @@ function normalizeSheetData(table, data) {
       date: text(data.date),
       type: text(data.type),
       category: text(data.category),
+      account_group: text(data.account_group) === "credit_card" ? "credit_card" : "cash",
       account: text(data.account),
+      credit_card_id: text(data.credit_card_id),
+      payment_mode: normalizePaymentMode(data.payment_mode),
+      installment_months: toNumber(data.installment_months),
+      installment_monthly_amount: toNumber(data.installment_monthly_amount),
       amount: toNumber(data.amount),
       currency: text(data.currency).toUpperCase(),
       note: text(data.note),
@@ -2010,13 +2548,14 @@ function normalizeSheetData(table, data) {
       movement_id: text(data.movement_id),
       created_at: text(data.created_at),
       date: text(data.date),
-      movement_type: text(data.movement_type) === "transfer" ? "transfer" : "opening_balance",
+      movement_type: normalizeMovementType(data.movement_type),
       account_group: text(data.account_group),
       account: text(data.account),
-      from_account_group: normalizeCashAccountGroup(data.from_account_group),
+      from_account_group: normalizeMovementAccountGroup(data.from_account_group),
       from_account: text(data.from_account),
-      to_account_group: normalizeCashAccountGroup(data.to_account_group),
+      to_account_group: normalizeMovementAccountGroup(data.to_account_group),
       to_account: text(data.to_account),
+      credit_card_id: text(data.credit_card_id),
       amount: toNumber(data.amount),
       currency: text(data.currency).toUpperCase(),
       note: text(data.note),
@@ -2059,6 +2598,37 @@ function normalizeSheetData(table, data) {
     note: text(data.note),
     calculated_amount: toNumber(data.calculated_amount),
   };
+}
+
+function normalizeMovementType(value) {
+  const movementType = text(value);
+  return ["opening_balance", "transfer", "credit_card_payment", "opening_credit_card_balance"].includes(movementType)
+    ? movementType
+    : "opening_balance";
+}
+
+function normalizeMovementAccountGroup(value) {
+  return text(value) === "credit_card" ? "credit_card" : normalizeCashAccountGroup(value);
+}
+
+function isLegacyCreditCardTransaction(entry) {
+  const isLegacyName = (value) => text(value).toLowerCase() === "credit card";
+  if (entry.table === SHEETS.cash) {
+    return cashTransactionAccountGroup(entry) === "cash" && isLegacyName(entry.data.account);
+  }
+  if (entry.table === SHEETS.investment) {
+    return investmentSourceCashGroup(entry) === "cash" && isLegacyName(entry.data.source_cash_account);
+  }
+  if (entry.table !== SHEETS.movement) return false;
+  if (entry.data.movement_type === "opening_balance") {
+    return normalizeCashAccountGroup(entry.data.account_group) === "cash" && isLegacyName(entry.data.account);
+  }
+  if (entry.data.movement_type === "transfer") {
+    const legacyFrom = normalizeCashAccountGroup(entry.data.from_account_group) === "cash" && isLegacyName(entry.data.from_account);
+    const legacyTo = normalizeCashAccountGroup(entry.data.to_account_group) === "cash" && isLegacyName(entry.data.to_account);
+    return legacyFrom || legacyTo;
+  }
+  return entry.data.movement_type === "credit_card_payment" && isLegacyName(entry.data.from_account);
 }
 
 function mergeTransactionsByRemoteId(existing, incoming) {

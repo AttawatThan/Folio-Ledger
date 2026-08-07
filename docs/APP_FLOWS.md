@@ -7,6 +7,29 @@
 3. Upload validates required fields and `amount > 0`.
 4. Dashboard counts income/expense in cash flow and account balances.
 
+For an expense, the user can select `Payment Source = Credit Card`. The account dropdown then uses active cards from Credit Card Settings, the card currency is applied, expense increases immediately, and cash remains unchanged.
+
+For `Purchase Mode = Installment`, the user enters 2-120 months. The app stores the full purchase amount plus installment months and an estimated monthly amount. The full amount affects expense, card outstanding, available credit, and net worth immediately; later card payments remain aggregate and are not linked to a plan.
+
+## Credit Card
+
+Setup:
+
+1. User adds cards in Settings with separate Network and Card Product/Type fields, issuer, limit, currency, optional last four digits, and active status.
+2. Settings save locally and back up under `credit_card_options` when an endpoint exists.
+
+Payment:
+
+1. User opens the Credit Card tab and selects a cash account, card, amount, and matching currency.
+2. Save creates `account_movements` with `movement_type = credit_card_payment`.
+3. Dashboard decreases cash and card outstanding by the same amount; expense does not change.
+
+Opening debt:
+
+1. User uses Opening Credit Card Balance under Initial Data.
+2. Save creates `account_movements` with `movement_type = opening_credit_card_balance`.
+3. Outstanding debt and net-worth liability increase without adding current-period expense.
+
 ## Investment Buy
 
 1. User selects Asset Code from Investment Assets Catalog.
@@ -40,6 +63,11 @@ Opening Investment Holding:
 - Represents assets already owned before tracking began
 - Adds units and cost basis without deducting cash
 
+Opening Credit Card Balance:
+
+- Stored in `account_movements` with `movement_type = opening_credit_card_balance`
+- Adds existing debt without adding expense
+
 ## Upload
 
 1. Upload page renders local pending transactions.
@@ -61,3 +89,9 @@ Known limitation: upload uses `no-cors`, so response body cannot confirm Apps Sc
 - If endpoint exists, settings are backed up to Google Sheet.
 - On app startup, remote settings are pulled by JSONP if endpoint exists.
 - Remote settings override local settings only when remote has actual list values.
+
+## Legacy Credit Card Cleanup
+
+- Cash Account named exactly `Credit Card` is removed from defaults and normalized local cash settings.
+- Local pending/uploaded transactions using that legacy cash account are deleted at startup, including cash rows, cash-funded buys, opening balances, transfers, and payment sources.
+- Google Sheet rows are not deleted; matching legacy rows are filtered when uploaded history is loaded.

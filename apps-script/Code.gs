@@ -13,6 +13,11 @@ const SHEET_HEADERS = {
     "amount",
     "currency",
     "note",
+    "account_group",
+    "credit_card_id",
+    "payment_mode",
+    "installment_months",
+    "installment_monthly_amount",
   ],
   investment_transactions: [
     "investment_id",
@@ -48,6 +53,7 @@ const SHEET_HEADERS = {
     "from_account",
     "to_account_group",
     "to_account",
+    "credit_card_id",
   ],
   investment_opening_holdings: [
     "holding_id",

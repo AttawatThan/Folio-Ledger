@@ -56,6 +56,66 @@ Expected:
 - Holdings Estimate includes BTC 0.01 units
 - Cash/platform cash unchanged
 
+## Credit Card Purchase And Payment
+
+Setup:
+
+- Opening Cash: Cash = 50000
+- Credit Card: KBank Platinum, limit = 100000 THB
+- Card expense = 3000
+
+Expected before payment:
+
+- Cash Balance = 50000
+- Total Expense = 3000
+- Actual Cash Outflow = 0
+- Credit Card Outstanding = 3000
+- Available Credit = 97000
+- Net Asset Estimate = 47000
+
+Then pay the card 2000 from Cash.
+
+Expected after payment:
+
+- Cash Balance = 48000
+- Total Expense remains 3000
+- Actual Cash Outflow = 2000
+- Credit Card Outstanding = 1000
+- Available Credit = 99000
+- Net Asset Estimate remains 47000
+
+## Opening Credit Card Balance
+
+Setup:
+
+- Opening Cash = 50000
+- Opening Credit Card Balance = 10000
+
+Expected:
+
+- Credit Card Outstanding = 10000
+- Total Expense unchanged
+- Cash unchanged
+- Net Asset Estimate = 40000
+
+## Credit Card Installment Purchase
+
+Setup:
+
+- Opening Cash = 50000
+- Credit Card limit = 100000 THB
+- Installment purchase = 12000 THB over 12 months
+
+Expected:
+
+- Estimated Amount / Month = 1000
+- Total Expense increases by 12000 immediately
+- Credit Card Outstanding increases by 12000 immediately
+- Available Credit decreases to 88000
+- Cash remains 50000
+- Net Asset Estimate = 38000
+- Credit Card page lists `12 months × 1000 THB estimated`
+
 ## BTC 8-Decimal Holdings
 
 Setup:
@@ -78,6 +138,11 @@ Expected:
 - Transfer amount must be greater than 0.
 - Transfer from/to cannot be the same type + account.
 - Opening holding units and cost basis must be greater than 0.
+- Credit card expense is allowed only for `type = expense`.
+- Card expense, payment, and opening debt must reference an active configured card and match its currency.
+- Card payment source must exist in Cash Settings.
+- Installment months must be an integer from 2 to 120; estimated monthly amount must be greater than 0 and match full amount divided by months after rounding.
+- Legacy local transactions referencing cash account exactly `Credit Card` are removed and equivalent remote rows are ignored.
 
 ## UI Smoke Test
 

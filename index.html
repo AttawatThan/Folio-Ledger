@@ -41,6 +41,7 @@
           <button class="tab-button" data-tab="cash" type="button">Cash</button>
           <button class="tab-button" data-tab="investment" type="button">Investment</button>
           <button class="tab-button" data-tab="transfer" type="button">Transfer</button>
+          <button class="tab-button" data-tab="credit-card" type="button">Credit Card</button>
           <button class="tab-button" data-tab="upload" type="button">Upload</button>
           <button class="tab-button" data-tab="history" type="button">History</button>
           <button class="tab-button" data-tab="settings" type="button">Settings</button>
@@ -63,7 +64,7 @@
                 <div class="summary-item">
                   <span>Net Asset Estimate</span>
                   <strong id="dashboardNetAsset">0.00</strong>
-                  <small>Cash balance + platform cash + holdings at cost</small>
+                  <small>Assets at cost minus credit card outstanding</small>
                 </div>
                 <div class="summary-item">
                   <span>Cash Balance</span>
@@ -79,6 +80,11 @@
                   <span>Investment Holdings at Cost</span>
                   <strong id="dashboardEndingInvestmentCostBasis">0.00</strong>
                   <small>Opening holdings plus tracked buys</small>
+                </div>
+                <div class="summary-item">
+                  <span>Credit Card Outstanding</span>
+                  <strong id="dashboardCreditCardOutstanding">0.00</strong>
+                  <small>Card debt deducted from net worth</small>
                 </div>
               </div>
             </section>
@@ -110,7 +116,7 @@
             <section class="dashboard-group">
               <div class="dashboard-group-heading">
                 <h3>Cash Flow</h3>
-                <p>Income and expense activity in cash accounts</p>
+                <p>Expense activity and actual cash movement</p>
               </div>
               <div class="dashboard-grid">
                 <div class="summary-item">
@@ -119,9 +125,14 @@
                   <small>Income transactions into cash accounts</small>
                 </div>
                 <div class="summary-item">
-                  <span>Cash Outflow</span>
+                  <span>Total Expense</span>
                   <strong id="dashboardExpense">0.00</strong>
-                  <small>Expense transactions from cash accounts</small>
+                  <small>Cash and credit card expense transactions</small>
+                </div>
+                <div class="summary-item">
+                  <span>Actual Cash Outflow</span>
+                  <strong id="dashboardCashOutflow">0.00</strong>
+                  <small>Cash expenses plus credit card payments</small>
                 </div>
               </div>
             </section>
@@ -189,6 +200,14 @@
 
             <section class="settings-card">
               <div class="form-heading">
+                <h2>Credit Card Outstanding</h2>
+                <p>Debt and available credit by card</p>
+              </div>
+              <div class="metric-list" id="creditCardBalanceList"></div>
+            </section>
+
+            <section class="settings-card">
+              <div class="form-heading">
                 <h2>Investment by Asset Type</h2>
                 <p>Invested amount from local transactions</p>
               </div>
@@ -219,7 +238,7 @@
               <div class="formula-list">
                 <div class="formula-row">
                   <span>Cash Balance</span>
-                  <code>Opening Cash + Cash Inflow - Cash Outflow - Buy from Cash + Transfer In - Transfer Out</code>
+                  <code>Opening Cash + Cash Inflow - Cash-account Expense - Card Payment - Buy from Cash + Transfer In - Transfer Out</code>
                 </div>
                 <div class="formula-row">
                   <span>Platform Cash Balance</span>
@@ -231,10 +250,10 @@
                 </div>
                 <div class="formula-row">
                   <span>Net Asset Estimate</span>
-                  <code>Cash Balance + Platform Cash Balance + Investment Holdings at Cost</code>
+                  <code>Cash Balance + Platform Cash Balance + Investment Holdings at Cost - Credit Card Outstanding</code>
                 </div>
               </div>
-              <p class="formula-note">Transfers are internal movements between cash buckets. Investment holdings use cost basis, not current market value.</p>
+              <p class="formula-note">Credit card purchases add expense and debt without reducing cash. Card payments reduce both cash and debt without adding another expense.</p>
             </section>
           </div>
         </section>
@@ -265,8 +284,34 @@
             </label>
 
             <label>
-              Account
+              Payment Source
+              <select name="accountGroup" required>
+                <option value="cash">Cash Account</option>
+                <option value="credit_card">Credit Card</option>
+              </select>
+            </label>
+
+            <label>
+              Account / Credit Card
               <select name="account" required></select>
+            </label>
+
+            <label class="hidden" id="cashPaymentModeField">
+              Purchase Mode
+              <select name="paymentMode">
+                <option value="one_time">One-time</option>
+                <option value="installment">Installment</option>
+              </select>
+            </label>
+
+            <label class="hidden" id="cashInstallmentMonthsField">
+              Installment Months
+              <input name="installmentMonths" type="number" min="2" max="120" step="1" inputmode="numeric" />
+            </label>
+
+            <label class="hidden" id="cashInstallmentAmountField">
+              Estimated Amount / Month
+              <input id="cashInstallmentMonthlyAmount" type="text" value="0.00" readonly />
             </label>
 
             <label>
@@ -445,6 +490,61 @@
           </div>
         </form>
 
+        <section class="entry-form" data-panel="credit-card">
+          <div class="form-heading">
+            <h2>Credit Cards</h2>
+            <p>Track outstanding balances, available credit, and payments</p>
+          </div>
+
+          <div class="dashboard-grid dashboard-grid-status">
+            <div class="summary-item">
+              <span>Total Outstanding</span>
+              <strong id="creditCardTotalOutstanding">0.00</strong>
+              <small>Purchases and opening debt minus payments</small>
+            </div>
+            <div class="summary-item">
+              <span>Total Available Credit</span>
+              <strong id="creditCardTotalAvailable">0.00</strong>
+              <small>Configured limits minus outstanding balances</small>
+            </div>
+          </div>
+
+          <section class="settings-card">
+            <div class="form-heading">
+              <h2>Cards</h2>
+              <p>Outstanding and available credit by configured card</p>
+            </div>
+            <div class="metric-list" id="creditCardPageList"></div>
+          </section>
+
+          <section class="settings-card">
+            <div class="form-heading">
+              <h2>Installment Purchases</h2>
+              <p>Full purchase debt with installment schedule metadata</p>
+            </div>
+            <div class="history-list" id="creditCardInstallmentList"></div>
+          </section>
+
+          <form class="settings-card" id="cardPaymentForm">
+            <div class="form-heading">
+              <h2>Pay Credit Card</h2>
+              <p id="cardPaymentFormMode">Paying a card reduces cash and card debt without adding another expense</p>
+            </div>
+            <div class="form-grid">
+              <label>Date<input name="date" type="date" required /></label>
+              <label>Cash Account<select name="cashAccount" required></select></label>
+              <label>Credit Card<select name="creditCardId" required></select></label>
+              <label>Amount<input name="amount" type="number" min="0" step="0.01" inputmode="decimal" required /></label>
+              <label>Currency<input name="currency" type="text" value="THB" maxlength="8" required /></label>
+            </div>
+            <label>Note<textarea name="note" rows="3" placeholder="Optional detail"></textarea></label>
+            <div class="form-actions">
+              <button class="secondary-action hidden" id="cancelCardPaymentEditButton" type="button">Cancel Edit</button>
+              <button class="primary-action" id="saveCardPaymentButton" type="submit">Save Pending Card Payment</button>
+            </div>
+          </form>
+        </section>
+
         <section class="entry-form" data-panel="upload">
           <div class="form-heading">
             <h2>Validate & Upload</h2>
@@ -497,6 +597,15 @@
                 <p>One item per line</p>
               </div>
               <textarea id="cashAccountsInput" rows="7" spellcheck="false"></textarea>
+            </section>
+
+            <section class="settings-card dashboard-wide">
+              <div class="form-heading">
+                <h2>Credit Card Catalog</h2>
+                <p>Store card setup only. Never enter a full card number or CVV.</p>
+              </div>
+              <div class="credit-card-table" id="creditCardRows"></div>
+              <button class="secondary-action compact-action" id="addCreditCardButton" type="button">Add Credit Card</button>
             </section>
 
             <section class="settings-card">
@@ -598,6 +707,24 @@
             <div class="form-actions">
               <button class="secondary-action hidden" id="cancelMovementEditButton" type="button">Cancel Edit</button>
               <button class="primary-action" id="saveMovementButton" type="submit">Save Opening Balance</button>
+            </div>
+          </form>
+
+          <form class="settings-card" id="cardOpeningForm">
+            <div class="form-heading">
+              <h2>Opening Credit Card Balance</h2>
+              <p id="cardOpeningFormMode">Record debt that existed before tracking began</p>
+            </div>
+            <div class="form-grid">
+              <label>Date<input name="date" type="date" required /></label>
+              <label>Credit Card<select name="creditCardId" required></select></label>
+              <label>Outstanding Balance<input name="amount" type="number" min="0" step="0.01" inputmode="decimal" required /></label>
+              <label>Currency<input name="currency" type="text" value="THB" maxlength="8" required /></label>
+            </div>
+            <label>Note<textarea name="note" rows="3" placeholder="Optional detail"></textarea></label>
+            <div class="form-actions">
+              <button class="secondary-action hidden" id="cancelCardOpeningEditButton" type="button">Cancel Edit</button>
+              <button class="primary-action" id="saveCardOpeningButton" type="submit">Save Opening Card Balance</button>
             </div>
           </form>
 

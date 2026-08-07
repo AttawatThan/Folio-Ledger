@@ -31,15 +31,19 @@ It is a static personal finance and investment ledger:
 - Transfer is an internal cash movement, not income or expense.
 - Investment buy converts cash/platform cash into investment holdings at cost.
 - Investment holdings use cost basis, not market value.
+- Credit card expenses increase expense and card debt without reducing cash.
+- Installment purchases recognize the full purchase amount as expense and card debt immediately; months and estimated monthly amount are schedule metadata only.
+- Credit card payments reduce cash and card debt without creating expense again.
+- Net Asset Estimate subtracts credit card outstanding.
 - `no-cors` upload can produce false-positive local upload success; this is documented as a known limitation.
 - Real Apps Script write tokens must never be committed.
 
 ## Read This Before Editing
 
-- Dashboard logic: read `docs/DATA_MODEL.md`, then inspect `renderDashboard`, `accountBalances`, `groupInvestments`, and `renderHoldingsList` in `app.js`.
+- Dashboard logic: read `docs/DATA_MODEL.md`, then inspect `renderDashboard`, `accountBalances`, `creditCardBalances`, `groupInvestments`, and `renderHoldingsList` in `app.js`.
 - Sheet/schema changes: read `docs/DATA_MODEL.md`, then inspect `SHEET_HEADERS` in `apps-script/Code.gs`, plus `dataForGoogleSheet`, `transactionFromSheetRow`, and `normalizeSheetData` in `app.js`.
 - UI form changes: read `docs/APP_FLOWS.md`, then inspect the relevant form in `index.html` and the matching `build*Payload`, `fill*Form`, `render*Dropdowns`, and `validateTransaction` branches in `app.js`.
-- Settings changes: inspect `saveSettings`, `normalizeCashSettings`, `normalizeInvestmentSettings`, `renderSettingsInputs`, and `syncSettingsFromSheet` in `app.js`.
+- Settings changes: inspect `saveSettings`, `normalizeCashSettings`, `normalizeCreditCardSettings`, `normalizeInvestmentSettings`, `renderSettingsInputs`, and `syncSettingsFromSheet` in `app.js`.
 - Upload/history changes: inspect `uploadValidPendingTransactions`, `sendToGoogleSheet`, `loadUploadedTransactionsFromSheet`, `renderUploadList`, and `renderHistory` in `app.js`.
 - Apps Script/security/deploy changes: read `docs/ARCHITECTURE.md` and README public safety notes, then inspect `doGet`, `doPost`, `jsonOrJsonpResponse`, and token checks in `apps-script/Code.gs`.
 
@@ -66,6 +70,13 @@ Read AGENTS.md first and only inspect relevant docs/code.
 
 PLEASE IMPLEMENT THIS PLAN:
 <paste the approved plan here>
+
+Please also update documentation as part of the implementation when relevant:
+- README.md for user-facing behavior, setup, formulas, testing/QA, or known limitations
+- docs/* for architecture, data model, app flows, test scenarios, or roadmap
+- AGENTS.md only if future agents need new routing instructions, prompt recipes, core rules, or warnings
+
+In your final response, list the docs you updated, or say why no doc update was needed.
 ```
 
 Add local-only E2E tests:
@@ -88,6 +99,21 @@ Prompt control keywords:
 - `Read AGENTS.md first and only inspect relevant docs/code`: start from this guide and open only task-relevant docs/code.
 
 For ordinary feature ideas, start with `Discuss/plan first` when the change affects money movement, formulas, schema, upload, or settings sync.
+
+## Documentation Updates
+
+When implementing a feature, check whether the change affects user-facing behavior,
+setup, data model, dashboard formulas, Google Sheet schema, validation, tests,
+roadmap, or known limitations.
+
+Update documentation in the same change when relevant:
+
+- `README.md`: user-facing behavior, setup, usage, formulas, testing/QA, public GitHub notes, known limitations
+- `docs/`: architecture, data model, app flows, test scenarios, or roadmap details for future agent work
+- `AGENTS.md`: only when future agents need new routing instructions, prompt recipes, core rules, or important warnings
+
+In the final response, mention which docs were updated. If no docs were changed,
+briefly say why no documentation update was needed.
 
 ## Verification
 

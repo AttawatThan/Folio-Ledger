@@ -8,6 +8,7 @@ These items are not implemented in the current MVP.
 - FX transfer with source amount/currency and destination amount/currency
 - Separate fee transaction type
 - Better migration path if Sheet headers change
+- Credit card refunds, automatic payment allocation, statement cycles, due dates, and cross-currency payments
 
 ## Investment Features
 

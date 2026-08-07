@@ -2,7 +2,7 @@
 
 Track cashflow, holdings, and net worth in one personal ledger.
 
-FolioLedger เป็น personal ledger แบบ HTML/CSS/JS ธรรมดา สำหรับบันทึกรายรับ รายจ่าย cash movement holdings และ net worth โดยใช้ Google Sheet เป็น database ผ่าน Google Apps Script Web App
+FolioLedger เป็น personal ledger แบบ HTML/CSS/JS ธรรมดา สำหรับบันทึกรายรับ รายจ่าย cash movement บัตรเครดิต holdings และ net worth โดยใช้ Google Sheet เป็น database ผ่าน Google Apps Script Web App
 
 ## สิ่งที่มีใน MVP ปัจจุบัน
 
@@ -78,7 +78,7 @@ Read AGENTS.md first and only inspect relevant docs/code.
 
 ## Flow หลัก
 
-1. กรอก `Cash`, `Investment`, `Transfer`, opening balance, หรือ opening investment holding ใน `Initial Data`
+1. กรอก `Cash`, `Investment`, `Transfer`, credit card payment, opening balance, opening card debt หรือ opening investment holding
 2. กด Save เพื่อเก็บเป็น pending draft ใน browser
 3. ไปหน้า `Upload` เพื่อตรวจ validation
 4. กด `Confirm & Upload to Google Sheet`
@@ -87,7 +87,7 @@ Read AGENTS.md first and only inspect relevant docs/code.
 Transaction ที่อยู่ใน pending สามารถกด `Edit` ได้ แต่รายการที่ upload แล้วจะแก้ไม่ได้ใน MVP นี้
 ทั้ง pending และ uploaded local history สามารถกด `Delete` เพื่อลบจาก browser ได้ แต่การลบ uploaded local history จะไม่ลบแถวที่เคยส่งเข้า Google Sheet แล้ว
 
-หน้า `Dashboard` สรุปจากข้อมูล local ทั้ง `pending + uploaded` โดยแยก balance ออกจาก flow, แสดง cash/platform cash balance, investment cost basis, net asset estimate, investment by asset type/account และ holdings estimate จากจำนวน units กับ invested amount ไม่ใช่มูลค่าตลาดปัจจุบัน
+หน้า `Dashboard` สรุปจากข้อมูล local ทั้ง `pending + uploaded` โดยแยก balance ออกจาก flow, แสดง cash/platform cash balance, credit card outstanding, investment cost basis และ net asset estimate
 
 หน้า `History` มีปุ่ม `Load Uploaded From Google Sheet` สำหรับดึง transaction ที่ upload แล้วกลับมาเก็บเป็น uploaded local history แบบ manual แต่ Dashboard ยังไม่ได้อ่าน Google Sheet โดยตรงใน MVP นี้
 
@@ -95,11 +95,14 @@ Transaction ที่อยู่ใน pending สามารถกด `Edit` 
 
 หน้า `Transfer` ใช้บันทึกการย้ายเงินระหว่าง `Cash` และ `Investment Cash` ได้ทุกทิศทาง เช่น Dime THB -> KBank, Dime THB -> Binance TH หรือ Binance TH -> Dime THB โดย transfer เป็น internal movement ไม่ใช่ income/expense
 
+หน้า `Credit Card` แสดงยอดค้างและ available credit แยกตามบัตร พร้อมฟอร์มจ่ายบัตร การรูดบัตรบันทึกจากหน้า `Cash` โดยเลือก `Payment Source = Credit Card`; รายการนี้เพิ่ม expense และหนี้บัตรแต่ไม่ลด cash ส่วนการจ่ายบัตรลด cash และหนี้โดยไม่เพิ่ม expense ซ้ำ
+
 ## Local storage keys
 
 - `assetTrackerPendingTransactions`
 - `assetTrackerUploadedTransactions`
 - `assetTrackerCashSettings`
+- `assetTrackerCreditCardSettings`
 - `assetTrackerInvestmentSettings`
 - `assetTrackerEndpoint`
 - `assetTrackerWriteToken`
@@ -145,12 +148,15 @@ Apps Script จะสร้าง tab เหล่านี้ให้เมื
 - Income Categories
 - Expense Categories
 - Cash Accounts
+- Credit Card Catalog: Name, Issuer/Bank, Network, Card Product/Type, Credit Limit, Currency, Last 4 digits และ Active
 - Investment Assets Catalog
 - Investment Cash Accounts
 - Asset Holding Accounts
 - Google Sheet
 
-Cash dropdowns เก็บไว้ใน browser ด้วย key `assetTrackerCashSettings` และ investment dropdowns เก็บด้วย key `assetTrackerInvestmentSettings`
+Cash, credit card และ investment settings เก็บใน browser แยกกันด้วย key `assetTrackerCashSettings`, `assetTrackerCreditCardSettings` และ `assetTrackerInvestmentSettings`
+
+แอพไม่เก็บเลขบัตรเต็มหรือ CVV เมื่ออัปเกรดเป็นรุ่นนี้ `Credit Card` จะถูกเอาออกจาก Cash Accounts และ local pending/uploaded transaction เก่าที่อ้าง account ชื่อนี้ในฐานะ cash source/account จะถูกลบ ส่วนแถวเดิมใน Google Sheet จะไม่ถูกลบและจะถูกกรองไม่ให้โหลดกลับเข้า local history
 
 Endpoint และ write token ถูกเก็บไว้ใน browser localStorage ของเครื่องที่ใช้งาน จึงถือเป็น local secret: อย่าใช้เครื่องสาธารณะ, อย่าแชร์ browser profile, และกด `Clear All Local Data` เมื่อต้องการล้าง endpoint/token ออกจาก browser
 
@@ -179,6 +185,7 @@ Architecture นี้เหมาะกับ personal MVP เท่านั�
 Setting keys ใน Google Sheet:
 
 - `cash_dropdown_options`
+- `credit_card_options`
 - `investment_dropdown_options`
 
 ## Investment fields
@@ -211,15 +218,17 @@ Metrics หลัก:
 - `Opening Platform Cash` = รวม opening balance ที่ `account_group = investment_cash`
 - `Opening Holdings at Cost` = รวม opening investment holdings จาก `cost_basis`
 - `Cash Inflow` = รวม `cash_transactions` ที่ `type = income`
-- `Cash Outflow` = รวม `cash_transactions` ที่ `type = expense`
+- `Total Expense` = รวม cash และ credit-card expense transactions
+- `Actual Cash Outflow` = cash-account expenses + credit card payments
+- `Credit Card Outstanding` = opening card debt + card expenses - card payments
 - `Buy from Cash` = buy cost ที่ `source_cash_group = cash`
 - `Buy from Platform Cash` = buy cost ที่ `source_cash_group = investment_cash`
 - `Total Buy` = `Buy from Cash + Buy from Platform Cash`
 - `Transfer In/Out` = transfer movement ที่ย้ายเงินเข้า/ออก account group นั้น
-- `Cash Balance` = `Opening Cash + Cash Inflow - Cash Outflow - Buy from Cash + Transfer In - Transfer Out`
+- `Cash Balance` = `Opening Cash + Cash Inflow - Cash-account Expense - Credit Card Payment - Buy from Cash + Transfer In - Transfer Out`
 - `Platform Cash Balance` = `Opening Platform Cash - Buy from Platform Cash + Transfer In - Transfer Out`
 - `Investment Holdings at Cost` = `Opening Holdings at Cost + Total Buy`
-- `Net Asset Estimate` = `Cash Balance + Platform Cash Balance + Investment Holdings at Cost`
+- `Net Asset Estimate` = `Cash Balance + Platform Cash Balance + Investment Holdings at Cost - Credit Card Outstanding`
 
 Investment buy เป็น asset conversion/transfer: cash/platform cash ลดลง แต่ investment asset เพิ่มขึ้นด้วย cost basis เดียวกัน จึงไม่ควรทำให้ `Net Asset Estimate` ลดลงในรอบนี้. `Platform Cash` ไม่ใช่ asset cost basis; มันคือเงินสดหรือ buying power ที่ยังค้างอยู่ใน broker/exchange/fund app
 
@@ -232,9 +241,19 @@ Ledger-ready cash movement:
 - `Investment Cash -> Cash`: platform cash balance ลด และ cash balance เพิ่ม
 - `Investment Cash -> Investment Cash`: platform cash balance ย้ายระหว่าง platform cash accounts
 
-Transfer ไม่เพิ่ม `Cash Inflow`, ไม่เพิ่ม `Cash Outflow`, ไม่เพิ่ม `Investment Holdings at Cost` และไม่ควรทำให้ `Net Asset Estimate` เปลี่ยนเอง เพราะเป็นการย้ายเงินภายใน asset buckets ของคุณ
+Transfer และ credit card payment ไม่เพิ่ม Expense การจ่ายบัตรลด Cash และหนี้เท่ากันจึงไม่เปลี่ยน Net Asset ด้วยตัวเอง
 
-`Net Asset Estimate` ยังเป็น cost-basis estimate ไม่ใช่ market value เพราะ MVP นี้ยังไม่มี latest NAV/price source, debt, other assets, sell, dividend หรือ fee logic แบบเต็ม
+`Net Asset Estimate` ยังเป็น cost-basis estimate ไม่ใช่ market value เพราะ MVP นี้ยังไม่มี latest NAV/price source, หนี้ประเภทอื่น, other assets, sell, dividend หรือ fee logic แบบเต็ม
+
+## Credit Card behavior
+
+- บัตรต้องตั้งค่าใน `Credit Card Catalog` ก่อนใช้งาน และ transaction/payment ต้องใช้สกุลเงินเดียวกับบัตร
+- Income รับเข้า Cash Account เท่านั้น; Credit Card ใช้เป็น payment source ของ Expense
+- `Pay Credit Card` ใช้ Cash Account เป็นแหล่งจ่าย และอนุญาตให้ยอดค้างติดลบได้กรณีจ่ายเกิน/มีเครดิต
+- `Opening Credit Card Balance` อยู่ในหน้า `Initial Data` และเพิ่มหนี้โดยไม่เพิ่ม expense ของช่วงที่เริ่ม track
+- `Purchase Mode = Installment` เก็บจำนวนงวดและยอดต่องวดโดยประมาณ แต่รับรู้ยอดซื้อเต็มเป็น Expense และหนี้ทันที เพราะวงเงินและภาระผูกพันเกิดจากยอดเต็ม
+- การจ่ายบัตรยังลดหนี้รวมของบัตรและไม่ได้ allocate ไปยัง installment purchase ใดโดยอัตโนมัติ
+- MVP ยังไม่รองรับ refund, statement closing/due dates หรือ cross-currency card payment
 
 ในหน้าแอพ Dashboard จะแสดง short description ใต้ metric cards และมี `Formula Reference` ท้ายหน้าเพื่อดูสูตรหลักโดยไม่ต้องกลับมาอ่าน README
 
@@ -256,13 +275,14 @@ Transfer ไม่เพิ่ม `Cash Inflow`, ไม่เพิ่ม `Cash 
 - กด `Save Opening Balance` แล้วจะสร้าง pending transaction ใน `account_movements`
 - `Investment Cash` คือ cash หรือ buying power ที่อยู่ใน broker/exchange/fund app และจะแสดงใน Dashboard แยกจาก asset holdings
 - `Opening Investment Holding` คือ asset ที่ถืออยู่ก่อนเริ่ม track เช่น asset code, investment account, units และ opening cost basis
+- `Opening Credit Card Balance` คือยอดหนี้ที่มีอยู่ก่อนเริ่ม track และบันทึกใน `account_movements`
 - กด `Save Opening Holding` แล้วจะสร้าง pending transaction ใน `investment_opening_holdings`
 
 ## Data model หลัก
 
 - รายรับรายจ่ายอยู่ใน `cash_transactions`
 - การซื้อขาย asset/investment อยู่ใน `investment_transactions`
-- ยอดเปิดบัญชีและ transfer อยู่ใน `account_movements`
+- ยอดเปิดบัญชี, transfer, opening card debt และ credit card payment อยู่ใน `account_movements`
 - asset/investment ที่ถืออยู่ก่อนเริ่ม track อยู่ใน `investment_opening_holdings`
 - settings backup อยู่ใน `settings`
 
