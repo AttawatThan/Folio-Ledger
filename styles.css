@@ -353,7 +353,7 @@ button:focus-visible {
 }
 
 .dashboard-grid-primary {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
 .dashboard-grid-status {
@@ -368,6 +368,158 @@ button:focus-visible {
 
 .dashboard-wide {
   grid-column: 1 / -1;
+}
+
+.settings-wide {
+  grid-column: 1 / -1;
+}
+
+.loan-page.active {
+  gap: 22px;
+}
+
+.loan-overview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.loan-sections {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.loan-schedule-list {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.loan-schedule-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 0.8fr) repeat(3, minmax(86px, 1fr));
+  gap: 10px;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.loan-schedule-row:last-child {
+  border-bottom: 0;
+}
+
+.loan-schedule-row span,
+.loan-schedule-row strong {
+  overflow-wrap: anywhere;
+}
+
+.loan-schedule-row span {
+  color: var(--muted);
+  font-size: 0.84rem;
+}
+
+.helper-text {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-weight: 500;
+}
+
+.loan-allocation-preview {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-muted);
+}
+
+.loan-allocation-preview div {
+  min-width: 0;
+}
+
+.loan-allocation-preview span,
+.loan-allocation-preview strong {
+  display: block;
+  overflow-wrap: anywhere;
+}
+
+.loan-allocation-preview span {
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.loan-allocation-preview strong {
+  margin-top: 3px;
+  font-size: 1rem;
+}
+
+.loan-exact-fields {
+  min-width: 0;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.loan-exact-fields legend {
+  padding: 0 6px;
+  color: var(--ink);
+  font-size: 0.9rem;
+  font-weight: 800;
+}
+
+.loan-exact-fields .helper-text {
+  margin-bottom: 12px;
+}
+
+.loan-fields-muted {
+  opacity: 0.68;
+}
+
+.loan-fields-muted input[readonly] {
+  background: var(--surface-muted);
+  cursor: not-allowed;
+}
+
+.loan-table {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.loan-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(120px, 1fr));
+  gap: 10px;
+  align-items: end;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+}
+
+.loan-row .loan-row-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.checkbox-label {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  padding: 0;
 }
 
 .metric-list {
@@ -541,7 +693,7 @@ button:focus-visible {
 
   .tabs {
     position: static;
-    grid-template-columns: repeat(8, minmax(0, 1fr));
+    grid-template-columns: repeat(10, minmax(0, 1fr));
     overflow-x: auto;
   }
 
@@ -550,8 +702,14 @@ button:focus-visible {
     white-space: nowrap;
   }
 
-  .credit-card-row {
+  .asset-row,
+  .credit-card-row,
+  .loan-row {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .loan-sections {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -581,6 +739,10 @@ button:focus-visible {
     grid-template-columns: 1fr;
   }
 
+  .settings-wide {
+    grid-column: auto;
+  }
+
   .asset-row {
     grid-template-columns: 1fr;
   }
@@ -590,7 +752,12 @@ button:focus-visible {
   }
 
   .dashboard-grid,
-  .dashboard-sections {
+  .dashboard-sections,
+  .loan-overview,
+  .loan-sections,
+  .loan-allocation-preview,
+  .loan-row,
+  .loan-schedule-row {
     grid-template-columns: 1fr;
   }
 

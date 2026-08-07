@@ -68,6 +68,25 @@ const SHEET_HEADERS = {
     "currency",
     "note",
   ],
+  loan_transactions: [
+    "loan_transaction_id",
+    "created_at",
+    "date",
+    "event_type",
+    "loan_id",
+    "loan_name",
+    "lender",
+    "cash_account",
+    "principal_amount",
+    "interest_amount",
+    "fee_amount",
+    "total_amount",
+    "balance_after",
+    "balance_source",
+    "allocation_mode",
+    "currency",
+    "note",
+  ],
   settings: [
     "setting_key",
     "updated_at",
@@ -256,7 +275,7 @@ function getTransactions(params) {
       .filter(Boolean);
     const tables = requestedTables.length > 0
       ? requestedTables
-      : ["cash_transactions", "investment_transactions", "account_movements", "investment_opening_holdings"];
+      : ["cash_transactions", "investment_transactions", "account_movements", "investment_opening_holdings", "loan_transactions"];
     const limit = Math.max(1, Math.min(Number(params.limit || 500), 2000));
     const transactions = {};
 

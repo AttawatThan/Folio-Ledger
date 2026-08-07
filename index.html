@@ -42,6 +42,7 @@
           <button class="tab-button" data-tab="investment" type="button">Investment</button>
           <button class="tab-button" data-tab="transfer" type="button">Transfer</button>
           <button class="tab-button" data-tab="credit-card" type="button">Credit Card</button>
+          <button class="tab-button" data-tab="loan" type="button">Loan</button>
           <button class="tab-button" data-tab="upload" type="button">Upload</button>
           <button class="tab-button" data-tab="history" type="button">History</button>
           <button class="tab-button" data-tab="settings" type="button">Settings</button>
@@ -58,13 +59,13 @@
             <section class="dashboard-group dashboard-group-primary">
               <div class="dashboard-group-heading">
                 <h3>Net Worth Summary</h3>
-                <p>Balances plus investment holdings at cost</p>
+                <p>Balances plus investment holdings at cost, less outstanding liabilities</p>
               </div>
               <div class="dashboard-grid dashboard-grid-primary">
                 <div class="summary-item">
                   <span>Net Asset Estimate</span>
                   <strong id="dashboardNetAsset">0.00</strong>
-                  <small>Assets at cost minus credit card outstanding</small>
+                  <small>Cash balance + platform cash + holdings at cost - total liabilities</small>
                 </div>
                 <div class="summary-item">
                   <span>Cash Balance</span>
@@ -85,6 +86,16 @@
                   <span>Credit Card Outstanding</span>
                   <strong id="dashboardCreditCardOutstanding">0.00</strong>
                   <small>Card debt deducted from net worth</small>
+                </div>
+                <div class="summary-item">
+                  <span>Loan Outstanding</span>
+                  <strong id="dashboardLoanOutstanding">0.00</strong>
+                  <small>Remaining principal across active loans</small>
+                </div>
+                <div class="summary-item">
+                  <span>Total Liabilities</span>
+                  <strong id="dashboardTotalLiabilities">0.00</strong>
+                  <small>Credit card debt + remaining loan principal</small>
                 </div>
               </div>
             </section>
@@ -127,12 +138,12 @@
                 <div class="summary-item">
                   <span>Total Expense</span>
                   <strong id="dashboardExpense">0.00</strong>
-                  <small>Cash and credit card expense transactions</small>
+                  <small>Cash and card expenses + loan interest and fees</small>
                 </div>
                 <div class="summary-item">
                   <span>Actual Cash Outflow</span>
                   <strong id="dashboardCashOutflow">0.00</strong>
-                  <small>Cash expenses plus credit card payments</small>
+                  <small>Cash expenses + credit card payments + full loan payments</small>
                 </div>
               </div>
             </section>
@@ -238,7 +249,7 @@
               <div class="formula-list">
                 <div class="formula-row">
                   <span>Cash Balance</span>
-                  <code>Opening Cash + Cash Inflow - Cash-account Expense - Card Payment - Buy from Cash + Transfer In - Transfer Out</code>
+                  <code>Opening Cash + Cash Inflow + Loan Disbursement - Cash-account Expense - Card Payment - Loan Payment - Buy from Cash + Transfer In - Transfer Out</code>
                 </div>
                 <div class="formula-row">
                   <span>Platform Cash Balance</span>
@@ -249,11 +260,31 @@
                   <code>Opening Holdings at Cost + Buy from Cash + Buy from Platform Cash</code>
                 </div>
                 <div class="formula-row">
+                  <span>Credit Card Outstanding</span>
+                  <code>Opening Card Balance + Card Purchases - Card Payments</code>
+                </div>
+                <div class="formula-row">
+                  <span>Loan Outstanding</span>
+                  <code>Loan Principal Received or Opened - Allocated Principal Paid, reconciled by lender-reported balance</code>
+                </div>
+                <div class="formula-row">
+                  <span>Total Expense</span>
+                  <code>Cash Expense + Credit Card Expense + Loan Interest + Loan Fees</code>
+                </div>
+                <div class="formula-row">
+                  <span>Actual Cash Outflow</span>
+                  <code>Cash-account Expense + Card Payment + Loan Payment</code>
+                </div>
+                <div class="formula-row">
+                  <span>Total Liabilities</span>
+                  <code>Credit Card Outstanding + Loan Outstanding</code>
+                </div>
+                <div class="formula-row">
                   <span>Net Asset Estimate</span>
-                  <code>Cash Balance + Platform Cash Balance + Investment Holdings at Cost - Credit Card Outstanding</code>
+                  <code>Cash Balance + Platform Cash Balance + Investment Holdings at Cost - Total Liabilities</code>
                 </div>
               </div>
-              <p class="formula-note">Credit card purchases add expense and debt without reducing cash. Card payments reduce both cash and debt without adding another expense.</p>
+              <p class="formula-note">Credit card purchases add expense and debt without reducing cash; card payments reduce cash and debt without adding expense again. Loan principal payments reduce cash and liability without creating expense, while loan interest and fees are expenses. Transfers remain internal movements, and investment holdings use cost basis.</p>
             </section>
           </div>
         </section>
@@ -545,6 +576,153 @@
           </form>
         </section>
 
+        <section class="entry-form loan-page" data-panel="loan">
+          <div class="form-heading">
+            <h2>Loans</h2>
+            <p>Track principal outstanding, estimate upcoming payments, and record the exact lender allocation when available</p>
+          </div>
+
+          <div class="loan-overview" aria-label="Loan overview">
+            <div class="summary-item">
+              <span>Total Outstanding</span>
+              <strong id="loanTotalOutstanding">0.00</strong>
+              <small>Remaining principal across active loans</small>
+            </div>
+            <div class="summary-item">
+              <span>Estimated Next Payment</span>
+              <strong id="loanEstimatedNextPayment">0.00</strong>
+              <small>Reference estimate from the stored loan terms; lender figures take precedence</small>
+            </div>
+          </div>
+
+          <div class="loan-sections">
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Loan Summary</h2>
+                <p>Outstanding principal and next estimated due amount per loan</p>
+              </div>
+              <div class="metric-list" id="loanSummaryList" aria-live="polite"></div>
+            </section>
+
+            <section class="settings-card">
+              <div class="form-heading">
+                <h2>Payment Forecast</h2>
+                <p>Estimated schedule only; actual lender allocation and settlement quote may differ</p>
+              </div>
+              <div class="loan-schedule-list" id="loanForecastList" aria-live="polite"></div>
+            </section>
+          </div>
+
+          <form class="settings-card" id="loanPaymentForm">
+            <div class="form-heading">
+              <h2>Record Loan Payment</h2>
+              <p id="loanPaymentFormMode">Save as pending draft before upload</p>
+            </div>
+
+            <div class="form-grid">
+              <label>
+                Loan
+                <select name="loanId" required></select>
+              </label>
+
+              <label>
+                Payment Date
+                <input name="date" type="date" required />
+              </label>
+
+              <label>
+                Payment Type
+                <select name="paymentType" required>
+                  <option value="regular_payment">Regular Payment</option>
+                  <option value="extra_payment">Extra Principal / Prepayment</option>
+                  <option value="settlement">Full Settlement</option>
+                </select>
+              </label>
+
+              <label>
+                Cash Account
+                <select name="cashAccount" required></select>
+              </label>
+
+              <label>
+                Total Amount Paid
+                <input name="amount" type="number" min="0" step="0.01" inputmode="decimal" required />
+              </label>
+
+              <label>
+                Allocation Mode
+                <select name="allocationMode" required>
+                  <option value="estimate">Estimate from Loan Terms</option>
+                  <option value="exact">Exact from Lender App / Statement</option>
+                </select>
+              </label>
+
+              <label id="loanForecastModeField">
+                Forecast After Extra Payment
+                <select name="forecastMode">
+                  <option value="reduce_term">Keep Payment, Reduce Term</option>
+                  <option value="reduce_payment">Keep Term, Reduce Payment</option>
+                </select>
+              </label>
+            </div>
+
+            <p class="helper-text" id="loanAllocationHelp">Estimate mode calculates a reference principal and interest split. Use Exact when the lender app or statement provides the real allocation. The extra-payment forecast choice is for planning only; the lender's actual schedule takes precedence.</p>
+
+            <div class="loan-allocation-preview" id="loanPaymentEstimate" aria-live="polite">
+              <div>
+                <span>Estimated Principal</span>
+                <strong data-loan-estimate="principal">0.00</strong>
+              </div>
+              <div>
+                <span>Estimated Interest</span>
+                <strong data-loan-estimate="interest">0.00</strong>
+              </div>
+              <div>
+                <span>Estimated Balance After Payment</span>
+                <strong data-loan-estimate="remaining">0.00</strong>
+              </div>
+            </div>
+
+            <fieldset class="loan-exact-fields" id="loanExactAllocationFields">
+              <legend>Exact lender allocation</legend>
+              <p class="helper-text">Enter the values shown by the lender. Principal + interest + fee should equal the total amount paid.</p>
+              <div class="form-grid">
+                <label>
+                  Principal Paid
+                  <input name="principalAmount" type="number" min="0" step="0.01" inputmode="decimal" />
+                </label>
+
+                <label>
+                  Interest Paid
+                  <input name="interestAmount" type="number" min="0" step="0.01" inputmode="decimal" />
+                </label>
+
+                <label>
+                  Fee Paid
+                  <input name="feeAmount" type="number" min="0" step="0.01" inputmode="decimal" value="0" />
+                </label>
+
+                <label>
+                  Actual Remaining Principal
+                  <input name="actualRemainingPrincipal" type="number" min="0" step="0.01" inputmode="decimal" />
+                </label>
+              </div>
+            </fieldset>
+
+            <label>
+              Note
+              <textarea name="note" rows="3" placeholder="Optional lender reference or payment detail"></textarea>
+            </label>
+
+            <p class="helper-text">For a full settlement, use the lender's current settlement quote. It may include daily interest, fees, or discounts that the estimate cannot know.</p>
+
+            <div class="form-actions">
+              <button class="secondary-action hidden" id="cancelLoanPaymentEditButton" type="button">Cancel Edit</button>
+              <button class="primary-action" id="saveLoanPaymentButton" type="submit">Save Pending Loan Payment</button>
+            </div>
+          </form>
+        </section>
+
         <section class="entry-form" data-panel="upload">
           <div class="form-heading">
             <h2>Validate & Upload</h2>
@@ -631,6 +809,16 @@
                 <p>One item per line</p>
               </div>
               <textarea id="assetHoldingAccountsInput" rows="7" spellcheck="false"></textarea>
+            </section>
+
+            <section class="settings-card settings-wide">
+              <div class="form-heading">
+                <h2>Loan Catalog</h2>
+                <p>Add one stable definition per loan. This MVP estimates fixed-rate reducing-balance personal loans.</p>
+              </div>
+              <div class="loan-table" id="loanRows" aria-live="polite"></div>
+              <button class="secondary-action compact-action" id="addLoanButton" type="button">Add Loan</button>
+              <p class="helper-text">Annual and monthly describe the rate unit. Scheduled payment is optional; leave it blank to use the calculated estimate.</p>
             </section>
 
             <section class="settings-card">
@@ -784,6 +972,60 @@
             <div class="form-actions">
               <button class="secondary-action hidden" id="cancelOpeningHoldingEditButton" type="button">Cancel Edit</button>
               <button class="primary-action" id="saveOpeningHoldingButton" type="submit">Save Opening Holding</button>
+            </div>
+          </form>
+
+          <form class="settings-card" id="initialLoanForm">
+            <div class="form-heading">
+              <h2>Initial Loan</h2>
+              <p id="initialLoanFormMode">Save as pending draft before upload</p>
+            </div>
+
+            <div class="form-grid">
+              <label>
+                Loan
+                <select name="loanId" required></select>
+              </label>
+
+              <label>
+                Initial Entry Type
+                <select name="initialType" required>
+                  <option value="disbursement">Disbursement — Cash Received</option>
+                  <option value="opening_balance">Opening Balance — Existing Liability</option>
+                </select>
+              </label>
+
+              <label id="initialLoanCashAccountField">
+                Cash Account for Disbursement
+                <select name="cashAccount"></select>
+              </label>
+
+              <label>
+                Principal
+                <input name="principal" type="number" min="0" step="0.01" inputmode="decimal" required />
+              </label>
+
+              <label>
+                Date
+                <input name="date" type="date" required />
+              </label>
+
+              <label>
+                Currency
+                <input name="currency" type="text" value="THB" maxlength="8" required />
+              </label>
+            </div>
+
+            <p class="helper-text">Disbursement increases both cash and loan liability. Opening Balance records a pre-existing liability without adding cash.</p>
+
+            <label>
+              Note
+              <textarea name="note" rows="3" placeholder="Optional opening or disbursement detail"></textarea>
+            </label>
+
+            <div class="form-actions">
+              <button class="secondary-action hidden" id="cancelInitialLoanEditButton" type="button">Cancel Edit</button>
+              <button class="primary-action" id="saveInitialLoanButton" type="submit">Save Initial Loan</button>
             </div>
           </form>
 

@@ -68,6 +68,42 @@ Opening Credit Card Balance:
 - Stored in `account_movements` with `movement_type = opening_credit_card_balance`
 - Adds existing debt without adding expense
 
+## Personal Loan
+
+Create/configure a loan:
+
+1. User adds a fixed-term personal loan to Loan Catalog in Settings.
+2. User selects annual or monthly rate unit and supplies the fixed reducing-balance monthly forecast inputs.
+3. Settings save locally and sync to the Google Sheet `settings` key `loan_options` when an endpoint is configured.
+4. A new loan starts with either a `disbursement` event (cash received now) or an `opening_balance` event (existing debt, no cash receipt).
+
+Estimate a regular payment:
+
+1. App converts an annual rate to a monthly rate when necessary.
+2. App calculates the scheduled payment and estimated principal/interest split from current outstanding principal and remaining installments.
+3. Estimate is a preview only; it does not create future transactions.
+
+Record a payment:
+
+1. User selects a cash account and enters the total paid.
+2. If the lender app/statement shows principal, interest, fee, and/or resulting outstanding balance, user records those values with allocation mode `exact`.
+3. Otherwise, the app stores the cash total with allocation mode `estimate`, derives an estimated split, and keeps the liability visibly estimated.
+4. Save creates a pending `loan_transactions` event with `event_type = regular_payment`.
+5. Dashboard reduces cash by the actual total, reduces liability by principal, and counts interest/fee as expense.
+
+Make an extra payment:
+
+1. User records `event_type = extra_payment` with allocation mode `exact` when lender figures are available.
+2. Principal reduces immediately; interest and fee, if any, remain expenses.
+3. User may preview either “keep payment, shorten term” or “keep term, lower payment.” The new schedule remains an estimate and does not rewrite past events.
+
+Settle a loan:
+
+1. User obtains a dated settlement quote from the lender.
+2. User records `event_type = settlement` with the exact total and allocation shown by the lender, a reported remaining balance of zero, and the lender quote/reference in Note.
+3. App deducts cash and treats the loan as closed/no balance only when the reconciled outstanding principal reaches zero. The catalog item remains available for history and can be marked inactive manually.
+4. The app must not close a loan solely from a formula estimate because the quote may include daily interest, fees, or discounts.
+
 ## Upload
 
 1. Upload page renders local pending transactions.
@@ -89,6 +125,7 @@ Known limitation: upload uses `no-cors`, so response body cannot confirm Apps Sc
 - If endpoint exists, settings are backed up to Google Sheet.
 - On app startup, remote settings are pulled by JSONP if endpoint exists.
 - Remote settings override local settings only when remote has actual list values.
+- Loan Catalog uses the `loan_options` settings key and follows the same non-empty remote override rule.
 
 ## Legacy Credit Card Cleanup
 

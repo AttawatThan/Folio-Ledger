@@ -9,6 +9,17 @@ These items are not implemented in the current MVP.
 - Separate fee transaction type
 - Better migration path if Sheet headers change
 - Credit card refunds, automatic payment allocation, statement cycles, due dates, and cross-currency payments
+- Other Assets model for houses, vehicles, and other non-investment assets
+
+## Loan Features Beyond Personal-Loan MVP
+
+- Secured home and auto loans, after corresponding Other Assets can be represented
+- Flat-rate interest calculations
+- Daily interest accrual and settlement accrual estimates
+- Variable/floating rates and rate-change history
+- Revolving credit and multi-draw facilities, including cash-card style credit
+- Refinancing, restructuring, delinquency, penalties, and lender-specific rules
+- Payment reminders and full forecast/calendar views
 
 ## Investment Features
 

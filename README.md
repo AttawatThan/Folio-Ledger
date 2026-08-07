@@ -2,7 +2,7 @@
 
 Track cashflow, holdings, and net worth in one personal ledger.
 
-FolioLedger เป็น personal ledger แบบ HTML/CSS/JS ธรรมดา สำหรับบันทึกรายรับ รายจ่าย cash movement บัตรเครดิต holdings และ net worth โดยใช้ Google Sheet เป็น database ผ่าน Google Apps Script Web App
+FolioLedger เป็น personal ledger แบบ HTML/CSS/JS ธรรมดา สำหรับบันทึกรายรับ รายจ่าย cash movement บัตรเครดิต สินเชื่อ holdings และ net worth โดยใช้ Google Sheet เป็น database ผ่าน Google Apps Script Web App
 
 ## สิ่งที่มีใน MVP ปัจจุบัน
 
@@ -18,7 +18,7 @@ FolioLedger เป็น personal ledger แบบ HTML/CSS/JS ธรรมด�
 
 - Architecture และ security/deploy context: `docs/ARCHITECTURE.md`
 - Local storage, Sheet schema, transaction shape และ Dashboard formulas: `docs/DATA_MODEL.md`
-- Flow ของ Cash, Investment, Transfer, Initial Data, Upload, History และ Settings: `docs/APP_FLOWS.md`
+- Flow ของ Cash, Credit Card, Loan, Investment, Transfer, Initial Data, Upload, History และ Settings: `docs/APP_FLOWS.md`
 - Scenario สำหรับเช็ก logic และ browser smoke test: `docs/TEST_SCENARIOS.md`
 - Roadmap/future features: `docs/ROADMAP.md`
 
@@ -78,7 +78,7 @@ Read AGENTS.md first and only inspect relevant docs/code.
 
 ## Flow หลัก
 
-1. กรอก `Cash`, `Investment`, `Transfer`, credit card payment, opening balance, opening card debt หรือ opening investment holding
+1. กรอก `Cash`, `Investment`, `Transfer`, `Loan`, credit card payment, opening balance, opening card debt, opening loan หรือ opening investment holding
 2. กด Save เพื่อเก็บเป็น pending draft ใน browser
 3. ไปหน้า `Upload` เพื่อตรวจ validation
 4. กด `Confirm & Upload to Google Sheet`
@@ -87,15 +87,17 @@ Read AGENTS.md first and only inspect relevant docs/code.
 Transaction ที่อยู่ใน pending สามารถกด `Edit` ได้ แต่รายการที่ upload แล้วจะแก้ไม่ได้ใน MVP นี้
 ทั้ง pending และ uploaded local history สามารถกด `Delete` เพื่อลบจาก browser ได้ แต่การลบ uploaded local history จะไม่ลบแถวที่เคยส่งเข้า Google Sheet แล้ว
 
-หน้า `Dashboard` สรุปจากข้อมูล local ทั้ง `pending + uploaded` โดยแยก balance ออกจาก flow, แสดง cash/platform cash balance, credit card outstanding, investment cost basis และ net asset estimate
+หน้า `Dashboard` สรุปจากข้อมูล local ทั้ง `pending + uploaded` โดยแยก balance ออกจาก flow, แสดง cash/platform cash balance, credit card outstanding, loan outstanding, investment cost basis และ net asset estimate
 
 หน้า `History` มีปุ่ม `Load Uploaded From Google Sheet` สำหรับดึง transaction ที่ upload แล้วกลับมาเก็บเป็น uploaded local history แบบ manual แต่ Dashboard ยังไม่ได้อ่าน Google Sheet โดยตรงใน MVP นี้
 
-หน้า `Initial Data` ใช้สร้าง opening balance เป็น pending transaction เช่น cash account เริ่มต้น 500 THB, investment cash account เริ่มต้น 5,000 THB หรือ opening investment holding เช่น BTC 0.01 units ที่มี cost basis 10,000 THB และมีส่วน `Local Data Management` สำหรับล้างข้อมูล local แบบแยกประเภท
+หน้า `Initial Data` ใช้สร้าง opening balance, opening credit card debt, opening loan และ opening investment holding เป็น pending transaction เช่น cash account เริ่มต้น 500 THB, investment cash account เริ่มต้น 5,000 THB หรือ BTC 0.01 units ที่มี cost basis 10,000 THB และมีส่วน `Local Data Management` สำหรับล้างข้อมูล local แบบแยกประเภท
 
 หน้า `Transfer` ใช้บันทึกการย้ายเงินระหว่าง `Cash` และ `Investment Cash` ได้ทุกทิศทาง เช่น Dime THB -> KBank, Dime THB -> Binance TH หรือ Binance TH -> Dime THB โดย transfer เป็น internal movement ไม่ใช่ income/expense
 
 หน้า `Credit Card` แสดงยอดค้างและ available credit แยกตามบัตร พร้อมฟอร์มจ่ายบัตร การรูดบัตรบันทึกจากหน้า `Cash` โดยเลือก `Payment Source = Credit Card`; รายการนี้เพิ่ม expense และหนี้บัตรแต่ไม่ลด cash ส่วนการจ่ายบัตรลด cash และหนี้โดยไม่เพิ่ม expense ซ้ำ
+
+หน้า `Loan` ใช้ติดตามสินเชื่อส่วนบุคคลแบบมีกำหนดระยะเวลา (fixed-term personal loan) ตั้งแต่รับเงินกู้ บันทึกยอดหนี้เดิม ชำระงวดปกติ โป๊ะเงินต้น และปิดบัญชี โดย MVP คำนวณตารางประมาณการแบบลดต้นลดดอกเป็นรายเดือน อัตราดอกเบี้ยกรอกเป็นรายปีหรือรายเดือนได้ ยอดจริงจากแอพ/statement ของผู้ให้กู้มีสิทธิ์เหนือค่าประมาณของ FolioLedger เสมอ
 
 ## Local storage keys
 
@@ -104,6 +106,7 @@ Transaction ที่อยู่ใน pending สามารถกด `Edit` 
 - `assetTrackerCashSettings`
 - `assetTrackerCreditCardSettings`
 - `assetTrackerInvestmentSettings`
+- `assetTrackerLoanSettings`
 - `assetTrackerEndpoint`
 - `assetTrackerWriteToken`
 
@@ -117,6 +120,7 @@ Apps Script จะสร้าง tab เหล่านี้ให้เมื
 - `investment_transactions`
 - `account_movements`
 - `investment_opening_holdings`
+- `loan_transactions`
 - `settings`
 
 ## วิธีตั้งค่า Google Sheet
@@ -152,9 +156,10 @@ Apps Script จะสร้าง tab เหล่านี้ให้เมื
 - Investment Assets Catalog
 - Investment Cash Accounts
 - Asset Holding Accounts
+- Loan Catalog
 - Google Sheet
 
-Cash, credit card และ investment settings เก็บใน browser แยกกันด้วย key `assetTrackerCashSettings`, `assetTrackerCreditCardSettings` และ `assetTrackerInvestmentSettings`
+Cash, credit card, investment และ loan settings เก็บใน browser แยกกันด้วย key `assetTrackerCashSettings`, `assetTrackerCreditCardSettings`, `assetTrackerInvestmentSettings` และ `assetTrackerLoanSettings`
 
 แอพไม่เก็บเลขบัตรเต็มหรือ CVV เมื่ออัปเกรดเป็นรุ่นนี้ `Credit Card` จะถูกเอาออกจาก Cash Accounts และ local pending/uploaded transaction เก่าที่อ้าง account ชื่อนี้ในฐานะ cash source/account จะถูกลบ ส่วนแถวเดิมใน Google Sheet จะไม่ถูกลบและจะถูกกรองไม่ให้โหลดกลับเข้า local history
 
@@ -187,6 +192,29 @@ Setting keys ใน Google Sheet:
 - `cash_dropdown_options`
 - `credit_card_options`
 - `investment_dropdown_options`
+- `loan_options`
+
+## Personal Loan MVP
+
+Loan Catalog เก็บข้อมูลสัญญาสินเชื่อส่วนบุคคลแบบ fixed-term เช่น ชื่อสินเชื่อ ผู้ให้กู้ สกุลเงิน อัตราดอกเบี้ย หน่วยอัตรา (`annual` หรือ `monthly`) จำนวนงวด วันที่เริ่ม/ครบกำหนดงวดแรก ค่างวดตามสัญญา (ถ้ามี) และสถานะ ส่วนบัญชี cash กับเงินต้นจะเก็บใน transaction ที่เกิดขึ้นจริง ระบบรองรับเฉพาะ fixed reducing-balance ที่คิดดอกเบี้ยเป็นรายเดือนใน MVP นี้
+
+Loan transaction event types:
+
+- `disbursement`: รับเงินต้นเข้าบัญชี cash ทำให้ cash และ loan liability เพิ่มเท่ากัน
+- `opening_balance`: ตั้งยอดหนี้ที่มีอยู่ก่อนเริ่มใช้ FolioLedger โดยไม่เพิ่ม cash
+- `regular_payment`: ชำระงวดปกติ แยกเงินต้น ดอกเบี้ย และค่าธรรมเนียม
+- `extra_payment`: โป๊ะเงินต้นเพิ่มเติม และคำนวณ forecast ใหม่ได้ทั้งแบบคงค่างวดเพื่อลดจำนวนงวด หรือคงจำนวนงวดเพื่อลดค่างวด
+- `settlement`: ปิดบัญชีด้วยยอดปิดจริงจากผู้ให้กู้
+
+Payment Estimate เป็นเพียง forecast จากยอดเงินต้นคงเหลือ อัตรารายเดือน และจำนวนงวดที่เหลือ โดยใช้สูตรค่างวดแบบ amortizing loan:
+
+`Payment = P × r × (1 + r)^n / ((1 + r)^n - 1)`
+
+โดย `P` คือเงินต้นคงเหลือ, `r` คืออัตราต่อเดือน (`annual / 12` เมื่อกรอกอัตรารายปี) และ `n` คือจำนวนงวดที่เหลือ; ถ้า `r = 0` ให้ใช้ `Payment = P / n`
+
+เมื่อผู้ใช้มีตัวเลขจากแอพหรือ statement ควรบันทึก actual payment พร้อม principal, interest, fee และ outstanding balance จริงใน allocation mode `exact` ถ้ามีเพียงยอดจ่ายรวม ระบบใช้ mode `estimate` เพื่อจัดสรร principal/interest โดยประมาณ และต้องแสดงสถานะว่าเป็นค่าประมาณจนกว่าจะ reconcile ด้วยยอดคงเหลือจริง ยอดคงเหลือที่ผู้ให้กู้รายงานจะเป็น checkpoint ที่ปรับ liability ได้ทั้งขึ้นและลง การปิดบัญชีต้องใช้ lender settlement quote, ยอดคงเหลือที่รายงานเป็นศูนย์ และบันทึกเลขอ้างอิง/รายละเอียด quote ใน Note เพราะอาจมีดอกเบี้ยค้างรายวัน ค่าธรรมเนียม หรือส่วนลดที่สูตรรายเดือนไม่ทราบ
+
+Loan Catalog ใน MVP ใช้ได้ครั้งละหนึ่งสกุลเงินร่วมกัน และควรเป็นสกุลเดียวกับ cash/investment ที่นำมารวมใน Dashboard เพราะ FolioLedger ยังไม่มี FX conversion; การบวกยอดต่างสกุลเงินเข้าด้วยกันจะทำให้ Net Asset ไม่มีความหมาย
 
 ## Investment fields
 
@@ -218,17 +246,25 @@ Metrics หลัก:
 - `Opening Platform Cash` = รวม opening balance ที่ `account_group = investment_cash`
 - `Opening Holdings at Cost` = รวม opening investment holdings จาก `cost_basis`
 - `Cash Inflow` = รวม `cash_transactions` ที่ `type = income`
-- `Total Expense` = รวม cash และ credit-card expense transactions
-- `Actual Cash Outflow` = cash-account expenses + credit card payments
+- `Cash-account Expense` = expense transaction ที่จ่ายจาก cash account
+- `Credit Card Expense` = expense transaction ที่ใช้ credit card เป็น payment source
+- `Credit Card Payment Cash Outflow` = รวมยอดจ่ายบัตรจาก cash account
+- `Loan Payment Cash Outflow` = รวม `total_amount` ของ `regular_payment + extra_payment + settlement`
+- `Cash Outflow` = `Cash-account Expense + Credit Card Payment Cash Outflow + Loan Payment Cash Outflow`
 - `Credit Card Outstanding` = opening card debt + card expenses - card payments
 - `Buy from Cash` = buy cost ที่ `source_cash_group = cash`
 - `Buy from Platform Cash` = buy cost ที่ `source_cash_group = investment_cash`
 - `Total Buy` = `Buy from Cash + Buy from Platform Cash`
 - `Transfer In/Out` = transfer movement ที่ย้ายเงินเข้า/ออก account group นั้น
-- `Cash Balance` = `Opening Cash + Cash Inflow - Cash-account Expense - Credit Card Payment - Buy from Cash + Transfer In - Transfer Out`
+- `Cash Balance` = `Opening Cash + Cash Inflow - Cash Outflow - Buy from Cash + Transfer In - Transfer Out`
 - `Platform Cash Balance` = `Opening Platform Cash - Buy from Platform Cash + Transfer In - Transfer Out`
 - `Investment Holdings at Cost` = `Opening Holdings at Cost + Total Buy`
-- `Net Asset Estimate` = `Cash Balance + Platform Cash Balance + Investment Holdings at Cost - Credit Card Outstanding`
+- `Loan Principal Outstanding` = เงินต้นจาก `disbursement + opening_balance` ลบเงินต้นจริง/ประมาณการที่จัดสรรให้ `regular_payment + extra_payment + settlement` โดยผลลัพธ์ไม่ต่ำกว่า 0
+- `Loan Interest Expense` = ดอกเบี้ยที่จัดสรรจาก loan payments
+- `Loan Fee Expense` = ค่าธรรมเนียมจาก loan payments
+- `Total Expense` = `Cash-account Expense + Credit Card Expense + Loan Interest Expense + Loan Fee Expense` โดยไม่รวม credit card payment และเงินต้น loan ที่จ่ายคืน
+- `Total Liabilities` = `Credit Card Outstanding + Loan Principal Outstanding`
+- `Net Asset Estimate` = `Cash Balance + Platform Cash Balance + Investment Holdings at Cost - Credit Card Outstanding - Loan Principal Outstanding`
 
 Investment buy เป็น asset conversion/transfer: cash/platform cash ลดลง แต่ investment asset เพิ่มขึ้นด้วย cost basis เดียวกัน จึงไม่ควรทำให้ `Net Asset Estimate` ลดลงในรอบนี้. `Platform Cash` ไม่ใช่ asset cost basis; มันคือเงินสดหรือ buying power ที่ยังค้างอยู่ใน broker/exchange/fund app
 
@@ -243,7 +279,9 @@ Ledger-ready cash movement:
 
 Transfer และ credit card payment ไม่เพิ่ม Expense การจ่ายบัตรลด Cash และหนี้เท่ากันจึงไม่เปลี่ยน Net Asset ด้วยตัวเอง
 
-`Net Asset Estimate` ยังเป็น cost-basis estimate ไม่ใช่ market value เพราะ MVP นี้ยังไม่มี latest NAV/price source, หนี้ประเภทอื่น, other assets, sell, dividend หรือ fee logic แบบเต็ม
+การรับเงินกู้ทำให้ cash และ liability เพิ่มเท่ากันจึงไม่เปลี่ยน Net Asset; การจ่ายเงินต้นทำให้ cash และ liability ลดเท่ากัน; ดอกเบี้ยและค่าธรรมเนียมเป็น expense และลด Net Asset ส่วน opening loan เพิ่มเฉพาะ liability จึงลด Net Asset
+
+`Net Asset Estimate` ยังเป็น cost-basis estimate ไม่ใช่ market value เพราะ MVP นี้ยังไม่มี latest NAV/price source, other assets, sell หรือ dividend logic แบบเต็ม บ้านและรถจึงยังไม่อยู่ใน Loan MVP: การบันทึกหนี้บ้าน/รถโดยไม่มีสินทรัพย์คู่กันจะทำให้ net asset ติดลบโดยไม่สะท้อนฐานะจริง
 
 ## Credit Card behavior
 
@@ -285,6 +323,7 @@ Transfer และ credit card payment ไม่เพิ่ม Expense กา�
 - ยอดเปิดบัญชี, transfer, opening card debt และ credit card payment อยู่ใน `account_movements`
 - asset/investment ที่ถืออยู่ก่อนเริ่ม track อยู่ใน `investment_opening_holdings`
 - settings backup อยู่ใน `settings`
+- รายการรับเงินกู้ ยอดหนี้เริ่มต้น ชำระ โป๊ะ และปิดบัญชีอยู่ใน `loan_transactions`
 
 แนวคิดสำคัญคือ transaction จะเป็น draft ก่อน เพื่อให้ตรวจและแก้ไขก่อนส่งเข้า Google Sheet ได้
 
@@ -297,6 +336,8 @@ Transfer และ credit card payment ไม่เพิ่ม Expense กา�
 - เปลี่ยนเป็น full ledger / double-entry model เมื่อ movement ซับซ้อนขึ้น
 - เพิ่ม FX transfer แบบมี source amount/currency และ destination amount/currency
 - เพิ่ม transaction type สำหรับ fee แยกจาก buy amount เพื่อให้ dashboard/accounting logic ชัดขึ้น
+- เพิ่มสินทรัพย์อื่น เช่น บ้านและรถ ก่อนรองรับสินเชื่อที่มีสินทรัพย์ค้ำประกัน
+- เพิ่ม loan calculation แบบ flat-rate, daily accrual, variable-rate และ revolving credit
 
 ### Investment Features
 
