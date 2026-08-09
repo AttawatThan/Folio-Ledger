@@ -17,6 +17,12 @@
 - Safe account defaults are derived from recent local transactions only. They may preselect a valid cash/source/holding account, but never silently choose transfer destinations, cards, loans, tickers, amounts, or payment types.
 - A single recorded currency is shown beside Net Asset. Mixed currencies show a warning and suppress asset composition because the app has no FX conversion.
 
+## Clearing entry forms
+
+- Cash, Investment, Transfer, Credit Card Payment, and Loan Payment forms include a `Clear` action.
+- Clear resets only the active form to its defaults, including today's date and any safe account defaults. It does not remove pending drafts, uploaded history, or Dashboard data.
+- When used while editing a pending draft, Clear leaves the saved draft unchanged and returns the form to create mode.
+
 ## Local trust states
 
 - `Local draft`: saved in this browser, editable, and already included in Dashboard totals.

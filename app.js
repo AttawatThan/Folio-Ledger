@@ -246,6 +246,26 @@ document.querySelector('#investmentForm input[name="totalAmount"]').addEventList
   investmentAmountManuallyEdited = true;
 });
 
+document.getElementById("clearCashButton").addEventListener("click", () => {
+  clearEntryForm("cash");
+});
+
+document.getElementById("clearInvestmentButton").addEventListener("click", () => {
+  clearEntryForm("investment");
+});
+
+document.getElementById("clearTransferButton").addEventListener("click", () => {
+  clearEntryForm("transfer");
+});
+
+document.getElementById("clearCardPaymentButton").addEventListener("click", () => {
+  clearEntryForm("cardPayment");
+});
+
+document.getElementById("clearLoanPaymentButton").addEventListener("click", () => {
+  clearEntryForm("loanPayment");
+});
+
 document.getElementById("cancelCashEditButton").addEventListener("click", () => {
   cancelEdit("cash");
 });
@@ -1280,6 +1300,34 @@ function fillLoanPaymentForm(entry) {
   form.elements.note.value = entry.data.note;
   form.dataset.allocationMode = entry.data.allocation_mode === "exact" ? "exact" : "estimate";
   renderLoanPaymentEstimate();
+}
+
+function clearEntryForm(kind) {
+  editState[kind] = null;
+  const form = document.getElementById(`${kind}Form`);
+  form.reset();
+  form.querySelectorAll('input[type="date"]').forEach((input) => {
+    input.value = today;
+  });
+
+  if (kind === "cash") {
+    renderCashDropdowns();
+  } else if (kind === "investment") {
+    investmentAmountManuallyEdited = false;
+    renderInvestmentDropdowns();
+    renderInvestmentAmounts({ forceAmount: true });
+  } else if (kind === "transfer") {
+    renderTransferDropdowns();
+  } else if (kind === "cardPayment") {
+    renderCreditCardDropdowns();
+  } else if (kind === "loanPayment") {
+    form.dataset.allocationMode = "estimate";
+    renderLoanDropdowns();
+    renderLoanPaymentEstimate();
+  }
+
+  updateFormMode(kind);
+  showToast("Form cleared");
 }
 
 function cancelEdit(kind) {
